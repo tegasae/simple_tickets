@@ -80,7 +80,7 @@ def seed_workflow(uow, references, accounts, actor_ids):
     seed_profiles(uow, {
         "dispatcher": ("Диспетчер И3", {
             view, Permission.TICKET_ACCEPTED, Permission.TICKET_CANCELLED, Permission.TICKET_OPERATION,
-            Permission.TICKET_ASSIGN_EXECUTOR, Permission.ADMIN_VIEW,
+            Permission.TICKET_ASSIGN_EXECUTOR, Permission.ADMIN_VIEW, Permission.DEPARTMENT_VIEW,
         }, department),
         "worker": ("Исполнитель И3", {view, work}, department),
         "peer_worker": ("Сменщик И3", {view, work}, department),
@@ -101,10 +101,13 @@ def seed_workflow(uow, references, accounts, actor_ids):
         "hotline": ("И3 Горячая линия", True, True, None),
         "hotline_race": ("И3 Два оператора", True, True, None),
         "hotline_assigned": ("И3 Назначенная заявка линии", True, True, "hotline"),
+        "hotline_no_department": ("И3 Линия без отдела", True, True, None),
+        "hotline_closed": ("И3 Закрытая заявка линии", False, True, None),
         "not_recommended": ("И3 Без рекомендации", True, False, None),
         "retrospective": ("И3 Учёт длительности", True, False, "worker"),
         "retrospective_interval": ("И3 Учёт интервала", True, False, "worker"),
         "unknown_unchanged": ("И3 Неопределённый перенос", True, False, None),
+        "executor_labels": ("И3 Текущий и последний исполнитель", True, False, "worker"),
     }
     tickets = {}
     dispatcher = actor_ids["dispatcher"]
@@ -113,13 +116,15 @@ def seed_workflow(uow, references, accounts, actor_ids):
             client_id=references.client,
             admin_id=dispatcher,
             text_of_ticket=title,
-            department_id=department,
+            department_id=0 if scenario == "hotline_no_department" else department,
             remote_work_recommended=recommended,
         )
         if accepted:
             ticket.accept(actor_employee_id=dispatcher)
         if executor:
             ticket.assign(actor_employee_id=dispatcher, executor_id=actor_ids[executor])
+        if scenario == "hotline_closed":
+            ticket.reject(actor_employee_id=dispatcher, comment="Синтетическое отклонение заявки линии")
         tickets[scenario] = {"id": uow.tickets.save(ticket).ticket_id, "title": title}
     return {"actors": actor_ids, "tickets": tickets}
 
@@ -218,7 +223,8 @@ def seed_ux(uow, refs, accounts, actor_ids):
 
     seed_profiles(uow, {
         "ux_manager": ("Синтетический Исполнитель", {
-            Permission.TICKET_VIEW, Permission.TICKET_OPERATION, Permission.TICKET_SET_REMOTE_RECOMMENDATION,
+            Permission.TICKET_VIEW, Permission.TICKET_OPERATION, Permission.TICKET_AT_WORK_REMOTE,
+            Permission.TICKET_SET_REMOTE_RECOMMENDATION,
             Permission.CLIENT_VIEW, Permission.CLIENT_OPERATION, Permission.USER_VIEW, Permission.USER_OPERATION,
             Permission.ADMIN_VIEW, Permission.DEPARTMENT_VIEW, Permission.ROLE_ASSIGN, Permission.ROLE_USER_ASSIGN,
         }, refs.department),

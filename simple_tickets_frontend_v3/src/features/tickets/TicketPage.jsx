@@ -112,7 +112,10 @@ export default function TicketPage({
   const adminIds = useMemo(() => {
     if (!ticket) return [];
     const records = history ? ticket.statuses : ticket.comments;
-    return [ticket.current_executor_id, ...records.flatMap((item) => [item.actor_id, item.executor_id])];
+    return [
+      ticket.current_executor_id, ticket.last_executor_id,
+      ...records.flatMap((item) => [item.actor_id, item.executor_id]),
+    ];
   }, [history, ticket]);
   const clients = useEntityNames("clients", clientIds);
   const users = useEntityNames("users", userIds, { clientId: ticket?.client_id });
@@ -167,8 +170,7 @@ export default function TicketPage({
     <article className="ticket-detail">
       {back}
       <header className="page-head">
-        <p className="ticket-number">{t("common.identifier", { id })}</p>
-        <h1 ref={heading} tabIndex={-1}>{ticket.text_of_ticket || t("common.missing")}</h1>
+        <h1 ref={heading} tabIndex={-1}>{t("ticket.heading", { id })}</h1>
         <span className="badge" data-status={ticket.status}>{statusLabel(ticket.status)}</span>
         {canEdit && !record.editing && <button type="button" className="btn ticket-edit-button"
           onClick={() => { moveEditFocus.current = true; work.beginEdit(id, ticket); }}>{t("work.edit")}</button>}
@@ -177,8 +179,9 @@ export default function TicketPage({
       <div className="detail-grid">
         <section className="panel detail-panel" aria-labelledby="description-heading">
           <h2 id="description-heading">{t("ticket.description")}</h2>
-          <p className="description">{ticket.description || t("common.missing")}</p>
-          {ticket.remote_work_recommended && <p className="notice">{t("ticket.remoteRecommended")}</p>}
+          {ticket.text_of_ticket && <p className="description">{ticket.text_of_ticket}</p>}
+          {(ticket.description || !ticket.text_of_ticket) &&
+            <p className="description">{ticket.description || t("common.missing")}</p>}
         </section>
         <section className="panel detail-panel" aria-labelledby="references-heading">
           <h2 id="references-heading">{t("ticket.references")}</h2>
@@ -186,7 +189,8 @@ export default function TicketPage({
             <Reference label="ticket.createdAt" value={formatDateTime(ticket.createdAt)} />
             <Reference label="ticket.planned" value={formatDateTime(ticket.planned_at)} />
             <Reference label="ticket.department" value={entityLabel(departments, ticket.department_id)} />
-            <Reference label="ticket.executor" value={entityLabel(administrators, ticket.current_executor_id)} />
+            <Reference label="ticket.currentExecutor" value={entityLabel(administrators, ticket.current_executor_id)} />
+            <Reference label="ticket.lastExecutor" value={entityLabel(administrators, ticket.last_executor_id)} />
             <Reference label="ticket.urgency" value={urgencyLabel(ticket.urgency)} />
             <LinkedReference ticketId={id} name="client" type="client" id={ticket.client_id} display={entityLabel(clients, ticket.client_id)}
               allowed={permissions.includes("client.view")} onRelation={onRelation} />

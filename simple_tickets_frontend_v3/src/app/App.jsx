@@ -15,7 +15,6 @@ import TicketPage from "../features/tickets/TicketPage.jsx";
 import { CloseDraftDialog, NewTicketPage, RelatedPage, WorkTabs } from "../features/tickets/WorkPages.jsx";
 import { useNewTicket } from "../features/tickets/useNewTicket.js";
 import { useTicketWork } from "../features/tickets/useTicketWork.js";
-import { availableActions } from "../features/tickets/workflow/policy.js";
 import { allowedFields, canCreateTicket, canPostComment, hasEdits, hasNewDraft, hasWorkflowInput, isDirty } from "../features/tickets/workspaceState.js";
 import { errorText, getMessageRevision, subscribeMessages, t } from "../shared/i18n/messages.js";
 import { ErrorPanel, RouteLink, Shell, StatePanel } from "./layout.jsx";
@@ -38,14 +37,14 @@ function directoryNavigation(permissions) {
   });
 }
 
-function QueueResource({ api, route, permissions, actorId, ...props }) {
+function QueueResource({ api, route, ...props }) {
   const hotline = route.queue === "hotline";
   const sourceQueue = hotline ? "open" : route.queue;
   const load = useCallback((signal) => api.list({ queue: sourceQueue, signal }), [api, sourceQueue]);
   const result = useRemoteData(route.queue, load);
   const data = useMemo(() => hotline && result.data
-    ? result.data.filter((ticket) => availableActions(ticket, { permissions, actorId }).includes("startRemoteWork"))
-    : result.data, [hotline, result.data, permissions, actorId]);
+    ? result.data.filter((ticket) => ticket.remote_work_recommended === true && !ticket.is_closed)
+    : result.data, [hotline, result.data]);
   return <QueuePage route={route} result={{ ...result, data }} {...props} />;
 }
 
@@ -145,8 +144,8 @@ function Workspace({ session, snapshot, route, navigate, appearance }) {
   }, [route, navigate, canCreate, canView, directories.length, home, checkingPermissions]);
 
   const titleKey = directoryRoute?.clientId ? "directory.clientEmployees" : directoryRoute ? DIRECTORIES[directoryRoute.resource].labelKey
-    : route.page === "newTicket" ? "work.newTicket" : ticket ? "ticket.title" : "queue.title";
-  const title = `${t(titleKey)} · ${t("app.name")}`;
+    : route.page === "newTicket" ? "work.newTicket" : ticket ? "ticket.heading" : "queue.title";
+  const title = `${t(titleKey, { id: ticket })} · ${t("app.name")}`;
   useEffect(() => { document.title = title; }, [title]);
 
   useLayoutEffect(() => {
@@ -351,7 +350,7 @@ function Workspace({ session, snapshot, route, navigate, appearance }) {
   } else if (route.page === "queue" || route.page === "login") {
     const activeRoute = route.page === "login" ? readRoute("/tickets") : route;
     content = <QueueResource key={`${activeRoute.queue}:${queueRevision}`} api={api} route={activeRoute} criteria={criteria} setCriteria={setCriteria}
-      returnFocus={returnFocus} onFocusRestored={onFocusRestored} canHotline={canHotline} permissions={permissions} actorId={actorId}
+      returnFocus={returnFocus} onFocusRestored={onFocusRestored} canHotline={canHotline}
       navigate={navigate} updateRoute={updateRoute} openTicket={openTicket} />;
   } else {
     content = <StatePanel title={t("error.notFound")} page>

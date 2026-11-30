@@ -25,14 +25,17 @@ export default function QueuePage({
 }) {
   const rows = useMemo(() => (result.data ?? []).map(normalizeTicket), [result.data]);
   const clientIds = useMemo(() => rows.map((row) => row.client_id), [rows]);
-  const executorIds = useMemo(() => rows.map((row) => row.current_executor_id), [rows]);
+  const departmentIds = useMemo(() => rows.map((row) => row.department_id), [rows]);
+  const executorIds = useMemo(() => rows.flatMap((row) => [row.current_executor_id, row.last_executor_id]), [rows]);
   const clients = useEntityNames("clients", clientIds);
+  const departments = useEntityNames("departments", departmentIds);
   const executors = useEntityNames("admins", executorIds);
   const messages = getMessageRevision();
   const { search, status, urgency } = criteria;
   const filtered = useMemo(() => selectTickets(rows, {
-    search, status, urgency, sort: route.sort, clients: clients.data, executors: executors.data,
-  }), [rows, search, status, urgency, route.sort, messages, clients.data, executors.data]);
+    search, status, urgency, sort: route.sort,
+    clients: clients.data, departments: departments.data, executors: executors.data,
+  }), [rows, search, status, urgency, route.sort, messages, clients.data, departments.data, executors.data]);
   const page = paginate(filtered, route.number, route.size);
   const hasRows = filtered.length > 0;
   const range = hasRows ? t("queue.range", {
@@ -168,7 +171,9 @@ export default function QueuePage({
                     <th scope="col">{t("ticket.status")}</th>
                     <SortHeading column="created" route={route} updateRoute={updateRoute} />
                     <th scope="col">{t("ticket.client")}</th>
-                    <th scope="col">{t("ticket.executor")}</th>
+                    <th scope="col" className="ticket-reference-cell">{t("ticket.department")}</th>
+                    <th scope="col" className="ticket-reference-cell ticket-executor-heading">{t("ticket.currentExecutor")}</th>
+                    <th scope="col" className="ticket-reference-cell ticket-executor-heading">{t("ticket.lastExecutor")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -180,13 +185,13 @@ export default function QueuePage({
                           {t("common.identifier", { id: row.ticket_id })}
                         </RouteLink>
                       </td>
-                      <td className="ticket-title-cell">{row.text_of_ticket || t("common.missing")}
-                        {row.remote_work_recommended && <div className="muted">{t("ticket.remoteRecommended")}</div>}
-                      </td>
+                      <td className="ticket-title-cell">{row.text_of_ticket || t("common.missing")}</td>
                       <td><span className="badge" data-status={row.status}>{statusLabel(row.status)}</span></td>
                       <td className="time-cell">{formatDateTime(row.createdAt)}</td>
                       <td>{entityLabel(clients, row.client_id)}</td>
-                      <td>{entityLabel(executors, row.current_executor_id)}</td>
+                      <td className="ticket-reference-cell">{entityLabel(departments, row.department_id)}</td>
+                      <td className="ticket-reference-cell">{entityLabel(executors, row.current_executor_id)}</td>
+                      <td className="ticket-reference-cell">{entityLabel(executors, row.last_executor_id)}</td>
                     </tr>
                   ))}
                 </tbody>
