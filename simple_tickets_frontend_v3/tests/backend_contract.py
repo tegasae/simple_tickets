@@ -1,14 +1,15 @@
-"""I1 through I4 checks against FastAPI and a disposable SQLite database.
+"""Frontend checks against FastAPI and a disposable SQLite database.
 
 From frontend v3, run `python -B tests/backend_contract.py`.
-Use `--serve` for I1/I2, `--serve-i3` for workflow, or `--serve-i4` for administration.
+Use `--serve` for I1/I2, `--serve-i3` for workflow, `--serve-i4` for administration,
+or `--serve-ux` for the linked names, recommendation and client employee scenarios.
 The loopback fixture writes temporary login details to its private fixture directory.
 """
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
 import json
 import os
@@ -47,6 +48,7 @@ class Fixture:
     references: References
     workflow: dict | None
     management: dict | None
+    ux: dict | None
 
 
 def seed_profiles(uow, profiles, accounts, actor_ids):
@@ -78,7 +80,7 @@ def seed_workflow(uow, references, accounts, actor_ids):
     seed_profiles(uow, {
         "dispatcher": ("Диспетчер И3", {
             view, Permission.TICKET_ACCEPTED, Permission.TICKET_CANCELLED, Permission.TICKET_OPERATION,
-            Permission.TICKET_ASSIGN_EXECUTOR, Permission.ADMIN_VIEW,
+            Permission.TICKET_ASSIGN_EXECUTOR, Permission.ADMIN_VIEW, Permission.DEPARTMENT_VIEW,
         }, department),
         "worker": ("Исполнитель И3", {view, work}, department),
         "peer_worker": ("Сменщик И3", {view, work}, department),
@@ -99,10 +101,13 @@ def seed_workflow(uow, references, accounts, actor_ids):
         "hotline": ("И3 Горячая линия", True, True, None),
         "hotline_race": ("И3 Два оператора", True, True, None),
         "hotline_assigned": ("И3 Назначенная заявка линии", True, True, "hotline"),
+        "hotline_no_department": ("И3 Линия без отдела", True, True, None),
+        "hotline_closed": ("И3 Закрытая заявка линии", False, True, None),
         "not_recommended": ("И3 Без рекомендации", True, False, None),
         "retrospective": ("И3 Учёт длительности", True, False, "worker"),
         "retrospective_interval": ("И3 Учёт интервала", True, False, "worker"),
         "unknown_unchanged": ("И3 Неопределённый перенос", True, False, None),
+        "executor_labels": ("И3 Текущий и последний исполнитель", True, False, "worker"),
     }
     tickets = {}
     dispatcher = actor_ids["dispatcher"]
@@ -111,13 +116,15 @@ def seed_workflow(uow, references, accounts, actor_ids):
             client_id=references.client,
             admin_id=dispatcher,
             text_of_ticket=title,
-            department_id=department,
+            department_id=0 if scenario == "hotline_no_department" else department,
             remote_work_recommended=recommended,
         )
         if accepted:
             ticket.accept(actor_employee_id=dispatcher)
         if executor:
             ticket.assign(actor_employee_id=dispatcher, executor_id=actor_ids[executor])
+        if scenario == "hotline_closed":
+            ticket.reject(actor_employee_id=dispatcher, comment="Синтетическое отклонение заявки линии")
         tickets[scenario] = {"id": uow.tickets.save(ticket).ticket_id, "title": title}
     return {"actors": actor_ids, "tickets": tickets}
 
@@ -209,7 +216,46 @@ def seed_management(uow, references, accounts, actor_ids):
     }
 
 
-def seed_database(database, *, workflow=False, management=False):
+def seed_ux(uow, refs, accounts, actor_ids):
+    from src.domain.rbac.permissions import AdminPermission as Permission
+    from src.domain.ticket import Ticket
+    from src.domain.ticket_user import TicketUser
+
+    seed_profiles(uow, {
+        "ux_manager": ("Синтетический Исполнитель", {
+            Permission.TICKET_VIEW, Permission.TICKET_OPERATION, Permission.TICKET_AT_WORK_REMOTE,
+            Permission.TICKET_SET_REMOTE_RECOMMENDATION,
+            Permission.CLIENT_VIEW, Permission.CLIENT_OPERATION, Permission.USER_VIEW, Permission.USER_OPERATION,
+            Permission.ADMIN_VIEW, Permission.DEPARTMENT_VIEW, Permission.ROLE_ASSIGN, Permission.ROLE_USER_ASSIGN,
+        }, refs.department),
+        "ux_viewer": ("Синтетический Наблюдатель", {
+            Permission.TICKET_VIEW, Permission.CLIENT_VIEW, Permission.USER_VIEW,
+            Permission.ADMIN_VIEW, Permission.DEPARTMENT_VIEW,
+        }, 0),
+        "ux_write_only": ("Синтетический Регистратор", {Permission.CLIENT_VIEW, Permission.USER_OPERATION}, 0),
+    }, accounts, actor_ids)
+
+    title = "Проверка связи с заявителем"
+    manager = actor_ids["ux_manager"]
+    linked = TicketUser.create(client_id=refs.client, user_id=refs.requester, contact_user_id=refs.contact,
+                               text_of_ticket=title)
+    linked.mark_in_work(actor_employee_id=manager)
+    request = uow.user_tickets.save(linked)
+    ticket = Ticket.create_from_request_user(
+        client_id=refs.client, admin_id=manager, user_id=refs.requester, user_ticket_id=request.ticket_user_id,
+        contact_user_id=refs.contact, department_id=refs.department, text_of_ticket=title,
+        description="Синтетическая заявка для проверки имён и связанных карточек",
+        comment="Синтетическая заметка исполнителя",
+    )
+    ticket.accept(actor_employee_id=manager)
+    ticket.assign(actor_employee_id=actor_ids["reader"], executor_id=manager)
+    ticket_id = uow.tickets.save(ticket).ticket_id
+    return {
+        "references": asdict(refs), "actors": actor_ids, "ticket": {"id": ticket_id, "title": title},
+    }
+
+
+def seed_database(database, *, workflow=False, management=False, ux=False):
     from src.adapters.uow.sqlite_unit_of_work import SQLiteUnitOfWork
     from src.domain.client import Client
     from src.domain.department import Department
@@ -293,18 +339,19 @@ def seed_database(database, *, workflow=False, management=False):
                 ticket_ids.append(uow.tickets.save(ticket).ticket_id)
             workflow_data = seed_workflow(uow, references, accounts, actor_ids) if workflow else None
             management_data = seed_management(uow, references, accounts, actor_ids) if management else None
+            ux_data = seed_ux(uow, references, accounts, actor_ids) if ux else None
 
-    return accounts, tuple(ticket_ids), references, workflow_data, management_data
+    return accounts, tuple(ticket_ids), references, workflow_data, management_data, ux_data
 
 
 @contextmanager
-def isolated_application(*, workflow=False, management=False):
+def isolated_application(*, workflow=False, management=False, ux=False):
     # Change cwd before importing Settings so the checkout's .env is never read.
     with TemporaryDirectory(prefix=".qa-contract-", dir=FRONTEND) as temporary:
         directory = Path(temporary)
         database = directory / "test.sqlite3"
-        accounts, ticket_ids, references, workflow_data, management_data = seed_database(
-            database, workflow=workflow, management=management,
+        accounts, ticket_ids, references, workflow_data, management_data, ux_data = seed_database(
+            database, workflow=workflow, management=management, ux=ux,
         )
         previous_directory = Path.cwd()
         with patch.dict(os.environ, {"DATABASE_URL": str(database), "SECRET_KEY": secrets.token_hex(32)}):
@@ -315,7 +362,7 @@ def isolated_application(*, workflow=False, management=False):
                 application = create_app()
                 if application.state.settings.DATABASE_URL != str(database):
                     raise RuntimeError("FastAPI did not select the disposable database")
-                yield Fixture(application, directory, accounts, ticket_ids, references, workflow_data, management_data)
+                yield Fixture(application, directory, accounts, ticket_ids, references, workflow_data, management_data, ux_data)
             finally:
                 os.chdir(previous_directory)
 
@@ -971,10 +1018,10 @@ class BackendManagementContract(ContractCase):
         self.assertTrue(self.send("GET", f"users/{self.refs['user']}", reader))
 
 
-def serve_fixture(*, workflow=False, management=False, port=18080):
+def serve_fixture(*, workflow=False, management=False, ux=False, port=18080):
     import uvicorn
 
-    with isolated_application(workflow=workflow, management=management) as fixture:
+    with isolated_application(workflow=workflow, management=management, ux=ux) as fixture:
         credentials = fixture.directory / "credentials.json"
         fd = os.open(credentials, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as output:
@@ -983,6 +1030,8 @@ def serve_fixture(*, workflow=False, management=False, port=18080):
                 data["workflow"] = fixture.workflow
             if management:
                 data["management"] = fixture.management
+            if ux:
+                data["ux"] = fixture.ux
             json.dump(data, output, ensure_ascii=False)
         print(f"Loopback fixture on 127.0.0.1:{port}; private credentials file: {credentials}", flush=True)
         uvicorn.run(fixture.app, host="127.0.0.1", port=port, access_log=False, log_level="warning")
@@ -994,13 +1043,14 @@ def main():
     mode.add_argument("--serve", action="store_true", help="Run the I1/I2 loopback API fixture")
     mode.add_argument("--serve-i3", action="store_true", help="Run the loopback API fixture with workflow cases")
     mode.add_argument("--serve-i4", action="store_true", help="Run the loopback API fixture with management cases")
+    mode.add_argument("--serve-ux", action="store_true", help="Run the loopback API fixture for targeted UX cases")
     parser.add_argument("--port", type=int, default=18080, choices=(18080, 18081),
                         help="Loopback API fixture port")
     args = parser.parse_args()
     sys.dont_write_bytecode = True
     sys.path.insert(0, str(REPO))
-    if args.serve or args.serve_i3 or args.serve_i4:
-        serve_fixture(workflow=args.serve_i3, management=args.serve_i4, port=args.port)
+    if args.serve or args.serve_i3 or args.serve_i4 or args.serve_ux:
+        serve_fixture(workflow=args.serve_i3, management=args.serve_i4, ux=args.serve_ux, port=args.port)
         return 0
     cases = (BackendContract, BackendWriteContract, BackendWorkflowContract, BackendManagementContract)
     tests = unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromTestCase(case) for case in cases)

@@ -1,4 +1,5 @@
 import { ApiError } from '../../api/transport.js';
+import { entityName } from '../../shared/entityNames.js';
 
 const field = (name, type = 'text', required = false) => Object.freeze({ name, type, required });
 const name = field('name', 'text', true);
@@ -93,10 +94,7 @@ export function canDirectoryAction(resource, action, permissions = []) {
 
 export function directoryLabel(resource, row) {
   if (!row || !Object.hasOwn(DIRECTORIES, resource)) return '';
-  const label = resource === 'users' || resource === 'admins'
-    ? [row.first_name, row.last_name].filter(Boolean).join(' ').trim()
-    : row.name;
-  return label || String(row[DIRECTORIES[resource].idKey] ?? '');
+  return entityName(row) || String(row[DIRECTORIES[resource].idKey] ?? '');
 }
 
 function fieldsFor(resource, mode) {

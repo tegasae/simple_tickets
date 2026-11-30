@@ -120,6 +120,8 @@ tr:hover td, tr:focus-within td { background: var(--panel-soft); }
 .sort-button { display: inline-flex; align-items: center; gap: .4rem; padding: .2rem; min-height: 28px; border: none; background: transparent; color: var(--accent-dark); font-weight: 700; text-align: left; }
 .ticket-link { display: inline-flex; align-items: center; min-height: 30px; white-space: nowrap; font-weight: 700; }
 .ticket-title-cell { min-width: 9rem; max-width: 26rem; overflow-wrap: anywhere; }
+.ticket-reference-cell { overflow-wrap: anywhere; }
+.ticket-executor-heading { min-width: 8rem; }
 .time-cell { white-space: nowrap; }
 .badge { display: inline-block; padding: .2rem .5rem; border-radius: .4rem; background: var(--accent-soft); color: var(--accent-dark); font-size: .88rem; font-weight: 600; }
 .badge[data-status="cancelled"], .badge[data-status="rejected"] { background: var(--danger-soft); color: var(--danger); }
@@ -140,7 +142,7 @@ tr:hover td, tr:focus-within td { background: var(--panel-soft); }
 .detail-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: .8rem; margin-bottom: .8rem; }
 .detail-panel { padding: .95rem; min-width: 0; overflow-wrap: anywhere; }
 .description, .timeline p { white-space: pre-wrap; }
-.notice { margin-top: .8rem; color: var(--accent-dark); font-weight: 600; }
+.description + .description { margin-top: .65rem; }
 .metadata { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: .55rem; margin: 0; }
 .metadata dt { color: var(--muted); }
 .metadata dd { margin: 0; font-weight: 600; }
@@ -172,9 +174,11 @@ tr:hover td, tr:focus-within td { background: var(--panel-soft); }
 .conflict-values { margin: .5rem 0 0; padding-inline-start: 1.2rem; }
 .conflict-values span { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
 
+@media (max-width: 56rem) {
+  .table-hint { display: block; }
+}
 @media (max-width: 45rem) {
   .detail-grid { grid-template-columns: 1fr; }
-  .table-hint { display: block; }
 }
 @media (max-width: 25rem) {
   .top-inner, .workspace { width: calc(100% - 1rem); }

@@ -52,13 +52,16 @@ class BrowserI2(unittest.TestCase):
         self.assertEqual(permissions.value.status, 200)
 
     @staticmethod
-    def ticket_title(page, title):
-        return page.get_by_role("heading", level=1, name=title, exact=True)
+    def assert_ticket(page, ticket_id, title):
+        expect(page.get_by_role("heading", level=1, name=f"Заявка № {ticket_id}", exact=True)).to_be_visible()
+        expect(page.get_by_role("region", name="Описание", exact=True).get_by_text(title, exact=True)).to_be_visible()
 
     def open_queue_ticket(self, page, title):
         row = page.get_by_role("row").filter(has=page.get_by_text(title, exact=True))
-        row.get_by_role("link").click()
-        expect(self.ticket_title(page, title)).to_be_visible()
+        link = row.get_by_role("link")
+        ticket_id = link.get_attribute("href").rsplit("/", 1)[-1]
+        link.click()
+        self.assert_ticket(page, ticket_id, title)
 
     @staticmethod
     def editor(page):
@@ -78,7 +81,7 @@ class BrowserI2(unittest.TestCase):
     def choose_client(form):
         field = form.get_by_role("combobox", name="Клиент", exact=True)
         field.fill("Тестовый клиент")
-        expect(form.get_by_role("option", name=re.compile(r"^Тестовый клиент · № \d+$"))).to_be_visible()
+        expect(form.get_by_role("option", name="Тестовый клиент", exact=True)).to_be_visible()
         field.press("ArrowDown")
         field.press("Enter")
 
@@ -104,7 +107,7 @@ class BrowserI2(unittest.TestCase):
     def test_reader_does_not_get_write_controls(self):
         page = self.page()
         self.login(page, "reader", "/tickets/1")
-        expect(self.ticket_title(page, "Проверка печати")).to_be_visible()
+        self.assert_ticket(page, 1, "Проверка печати")
         expect(page.get_by_role("button", name="Редактировать заявку")).to_have_count(0)
         expect(page.get_by_role("form", name="Добавить комментарий")).to_have_count(0)
         expect(page.get_by_role("link", name="Новая заявка", exact=True)).to_have_count(0)
@@ -121,7 +124,7 @@ class BrowserI2(unittest.TestCase):
         second_draft = "Отдельный черновик второй заявки"
         self.open_editor(page).get_by_label("Описание", exact=True).fill(second_draft)
 
-        client = page.get_by_role("link", name=re.compile(r"^Клиент № \d+$"))
+        client = page.get_by_role("link", name=re.compile("Тестовый клиент"))
         client.focus()
         client.press("Enter")
         expect(page.get_by_text("Тестовый клиент", exact=True).first).to_be_visible()
@@ -163,7 +166,7 @@ class BrowserI2(unittest.TestCase):
     def test_save_and_close_waits_for_server_confirmation(self):
         page = self.page()
         self.login(page, "writer", "/tickets/2")
-        expect(self.ticket_title(page, "Очередь поддержки")).to_be_visible()
+        self.assert_ticket(page, 2, "Очередь поддержки")
         value = synthetic_text("Правка при закрытии")
         self.open_editor(page).get_by_label("Описание", exact=True).fill(value)
         workspace = page.get_by_role("navigation", name="Открытые заявки")
@@ -188,6 +191,7 @@ class BrowserI2(unittest.TestCase):
         form = page.get_by_role("form", name="Новая заявка", exact=True)
         expect(form).to_be_visible()
         expect(page.get_by_role("heading", name="Новая заявка", exact=True)).to_be_focused()
+        expect(form.get_by_role("checkbox", name="Рекомендовано для горячей линии", exact=True)).to_have_count(0)
         self.choose_client(form)
         subject = form.get_by_role("textbox", name="Тема заявки", exact=True)
         title = synthetic_text("Создана автором без права просмотра")
@@ -210,6 +214,8 @@ class BrowserI2(unittest.TestCase):
         self.assertEqual(created.value.status, 201)
         ticket = created.value.json()
         self.assertEqual(ticket["text_of_ticket"], revised)
+        self.assertIs(created.value.request.post_data_json["remote_work_recommended"], False)
+        self.assertIs(ticket["remote_work_recommended"], False)
         expect(page.get_by_text(f"Заявка № {ticket['ticket_id']} создана.", exact=True)).to_be_visible()
         expect(page.get_by_role("link", name=re.compile(r"^Открыть заявку"))).to_have_count(0)
         self.assertEqual(reads, [], "Creation without ticket.view must not read a ticket or queue")
@@ -217,7 +223,7 @@ class BrowserI2(unittest.TestCase):
     def test_conflict_preserves_draft_and_sends_no_mutation(self):
         page = self.page()
         self.login(page, "writer", "/tickets/1")
-        expect(self.ticket_title(page, "Проверка печати")).to_be_visible()
+        self.assert_ticket(page, 1, "Проверка печати")
         form = self.open_editor(page)
         local = synthetic_text("Моя правка перед сверкой")
         field = form.get_by_label("Описание", exact=True)
@@ -240,7 +246,7 @@ class BrowserI2(unittest.TestCase):
     def test_patch_lost_response_requires_readback_without_automatic_retry(self):
         page = self.page()
         self.login(page, "writer", "/tickets/1")
-        expect(self.ticket_title(page, "Проверка печати")).to_be_visible()
+        self.assert_ticket(page, 1, "Проверка печати")
         form = self.open_editor(page)
         description = synthetic_text("Изменение с потерянным ответом сервера")
         form.get_by_label("Описание", exact=True).fill(description)
@@ -262,7 +268,7 @@ class BrowserI2(unittest.TestCase):
     def test_uncertain_patch_keeps_draft_when_matching_readback_becomes_stale(self):
         page = self.page()
         self.login(page, "writer", "/tickets/1")
-        expect(self.ticket_title(page, "Проверка печати")).to_be_visible()
+        self.assert_ticket(page, 1, "Проверка печати")
         form = self.open_editor(page)
         field = form.get_by_label("Описание", exact=True)
         description = synthetic_text("Намерение до потери ответа")
@@ -291,7 +297,7 @@ class BrowserI2(unittest.TestCase):
     def test_comment_lost_response_requires_manual_idempotent_replay(self):
         page = self.page()
         self.login(page, "writer", "/tickets/1")
-        expect(self.ticket_title(page, "Проверка печати")).to_be_visible()
+        self.assert_ticket(page, 1, "Проверка печати")
         composer = page.get_by_role("form", name="Добавить комментарий", exact=True)
         comment = composer.get_by_label("Комментарий", exact=True)
         message = synthetic_text("Комментарий с проверяемым повтором")

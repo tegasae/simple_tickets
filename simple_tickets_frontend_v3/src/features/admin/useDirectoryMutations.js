@@ -7,8 +7,8 @@ import { canDirectory, canDirectoryAction, directoryFormValues, directoryPayload
 const idle = Object.freeze({ busy: false, feedback: null });
 const rolesActions = ["grantRoles", "revokeRoles"];
 
-function scope(resource, id) {
-  return `${resource}:${id ?? "new"}`;
+function scope(resource, id, clientId) {
+  return `${resource}:${id ?? (clientId ? `new:${clientId}` : "new")}`;
 }
 
 function sameValue(left, right) {
@@ -78,11 +78,14 @@ export function useDirectoryMutations(api, session, onChanged) {
     update(key, { busy: false });
   }
 
-  async function perform({ resource, id, allow, prepare, ownPermissions = false, signInAgain = false, replaying = false }) {
-    const key = scope(resource, id);
-    const currentRights = () => session.getSnapshot().permissions;
+  async function perform({ resource, id, clientId, allow, prepare, ownPermissions = false, signInAgain = false, replaying = false }) {
+    const key = scope(resource, id, clientId);
+    const allowed = () => {
+      const { permissions } = session.getSnapshot();
+      return (!clientId || canDirectory("clients", "read", permissions)) && allow(permissions);
+    };
     if (uncertain.current.has(key) && !replaying) return feedback("unconfirmed", "directory.writeUnconfirmed");
-    if (!allow(currentRights())) return feedback("rejected", "work.writeForbidden");
+    if (!allowed()) return feedback("rejected", "work.writeForbidden");
     const work = start(key);
     if (!work) return null;
     const { signal, controller } = work;
@@ -92,13 +95,14 @@ export function useDirectoryMutations(api, session, onChanged) {
     let denied = false;
     try {
       update(key, { feedback: null });
-      const latest = id === undefined ? null : await api.get(resource, id, { signal });
+      const latest = id === undefined ? null : await api.get(resource, id, { signal, clientId });
       signal.throwIfAborted();
-      if (!allow(currentRights())) throw new ApiError(403);
+      if (!allowed()) throw new ApiError(403);
       request = prepare(latest);
       sent = Boolean(request.send);
       const record = request.send ? await request.send(signal) : latest;
       signal.throwIfAborted();
+      if (clientId && record && record.client_id !== clientId) throw new ApiError(200, "invalid-response");
       if (request.expectation && record && !observed(record, request.expectation)) {
         throw new ApiError(200, "invalid-response");
       }
@@ -114,7 +118,7 @@ export function useDirectoryMutations(api, session, onChanged) {
       if (sent && error?.code !== "invalid-request" && isUnknownWrite(error)) {
         uncertain.current.set(key, {
           expectation: request.expectation, removing: request.removing === true, replay: request.replay, ownPermissions,
-          passwordChange: request.passwordChange === true,
+          passwordChange: request.passwordChange === true, clientId,
         });
         result = feedback("unconfirmed", request.passwordChange ? "directory.passwordUnconfirmed" : "directory.writeUnconfirmed");
         onChanged();
@@ -151,13 +155,13 @@ export function useDirectoryMutations(api, session, onChanged) {
     return { replay, send: (signal) => api.create(resource, payload, { signal, idempotencyKey }) };
   }
 
-  function save({ resource, id, mode, values, baseline }) {
+  function save({ resource, id, clientId, mode, values, baseline }) {
     const creating = mode === "create";
     return perform({
-      resource, id, allow: (permissions) => canDirectory(resource, creating ? "create" : "update", permissions),
+      resource, id, clientId, allow: (permissions) => canDirectory(resource, creating ? "create" : "update", permissions),
       prepare(latest) {
         if (creating) {
-          const payload = directoryPayload(resource, "create", values);
+          const payload = directoryPayload(resource, "create", clientId ? { ...values, client_id: clientId } : values);
           return createRequest(resource, { payload, idempotencyKey: operationKey(), startedAt: Date.now() });
         }
         const prior = directoryPayload(resource, "update", directoryFormValues(resource, "update", baseline), baseline);
@@ -178,23 +182,23 @@ export function useDirectoryMutations(api, session, onChanged) {
     });
   }
 
-  function replayCreate(resource) {
-    const key = scope(resource);
+  function replayCreate(resource, clientId) {
+    const key = scope(resource, undefined, clientId);
     const replay = uncertain.current.get(key)?.replay;
     if (!withinReplayWindow(replay)) {
       const result = feedback("unconfirmed", "directory.createReplayExpired");
       update(key, { feedback: result, canReplay: false });
       return Promise.resolve(result);
     }
-    return perform({ resource, replaying: true,
+    return perform({ resource, clientId, replaying: true,
       allow: (permissions) => canDirectory(resource, "create", permissions),
       prepare: () => createRequest(resource, replay) });
   }
 
-  function command({ resource, id, action, record, data }) {
+  function command({ resource, id, clientId, action, record, data }) {
     const self = resource === "admins" && id === session.getSnapshot().actorId;
     return perform({
-      resource, id, allow: (permissions) => canDirectoryAction(resource, action, permissions),
+      resource, id, clientId, allow: (permissions) => canDirectoryAction(resource, action, permissions),
       ownPermissions: self && rolesActions.includes(action), signInAgain: self && action === "changePassword",
       prepare(latest) {
         if (rolesActions.includes(action)) {
@@ -219,10 +223,10 @@ export function useDirectoryMutations(api, session, onChanged) {
     });
   }
 
-  function remove({ resource, id, record }) {
+  function remove({ resource, id, clientId, record }) {
     const self = resource === "admins" && id === session.getSnapshot().actorId;
     return perform({
-      resource, id, allow: (permissions) => canDirectory(resource, "remove", permissions) && !record.is_system_role,
+      resource, id, clientId, allow: (permissions) => canDirectory(resource, "remove", permissions) && !record.is_system_role,
       signInAgain: self,
       prepare(latest) {
         if (latest.is_system_role || !matches(latest, snapshotFields(resource, record))) throw new ApiError(409);
@@ -231,30 +235,34 @@ export function useDirectoryMutations(api, session, onChanged) {
     });
   }
 
-  async function check(resource, id) {
-    const key = scope(resource, id);
+  async function check(resource, id, clientId) {
+    const key = scope(resource, id, clientId);
     const pending = uncertain.current.get(key);
-    if (!pending || pending.passwordChange || !canDirectory(resource, "read", session.getSnapshot().permissions)) return null;
+    const context = clientId ?? pending?.clientId;
+    const { permissions } = session.getSnapshot();
+    if (!pending || pending.passwordChange || !canDirectory(resource, "read", permissions) ||
+        (context && !canDirectory("clients", "read", permissions))) return null;
     const work = start(key);
     if (!work) return null;
     let result = feedback("unconfirmed", "directory.writeStillUnconfirmed");
     try {
       if (id === undefined) {
-        await api.list(resource, { signal: work.signal });
+        await api.list(resource, { signal: work.signal, clientId: context });
       } else {
-        const record = await api.get(resource, id, { signal: work.signal });
+        const record = await api.get(resource, id, { signal: work.signal, clientId: context });
         if (observed(record, pending.expectation)) {
           result = feedback("success", "directory.writeObserved", { record });
         } else if (pending.expectation?.roles) {
           const { roles, granted } = pending.expectation;
           const applied = roles.filter((id) => record.roles.includes(id) === granted);
           const remaining = roles.filter((id) => !applied.includes(id));
-          result = feedback("unconfirmed", applied.length ? "directory.rolesPartial" : "directory.rolesPending", { record },
-            { applied: applied.join(", "), remaining: remaining.join(", ") });
+          result = feedback("unconfirmed", applied.length ? "directory.rolesPartial" : "directory.rolesPending",
+            { record, roleChanges: { applied, remaining } });
         }
       }
     } catch (error) {
-      if (pending.removing && error?.status === 404 && canDirectory(resource, "read", session.getSnapshot().permissions)) {
+      if (pending.removing && error?.status === 404 && error.code !== "directory-scope-mismatch" &&
+          canDirectory(resource, "read", session.getSnapshot().permissions)) {
         result = feedback("success", "directory.recordMissing", { removed: true });
       } else {
         result = feedback("unconfirmed", errorKey(error));
@@ -274,7 +282,7 @@ export function useDirectoryMutations(api, session, onChanged) {
   }
 
   return {
-    state: (resource, id) => entries[scope(resource, id)] ?? idle,
+    state: (resource, id, clientId) => entries[scope(resource, id, clientId)] ?? idle,
     save, command, remove, check, replayCreate,
     clearConflict(resource, id) { update(scope(resource, id), { feedback: null }); },
     stopPasswordCheck(resource, id) {

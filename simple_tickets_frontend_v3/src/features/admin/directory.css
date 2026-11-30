@@ -1,6 +1,11 @@
 .directory-header { display: flex; flex-wrap: wrap; gap: .65rem; justify-content: space-between; align-items: center; }
 .directory-header > h1 { min-width: 0; }
 .directory-header > .btn { text-decoration: none; }
+.directory-client-context { display: grid; justify-items: start; gap: .45rem; margin-bottom: .85rem; }
+.directory-client-name { font-weight: 600; overflow-wrap: anywhere; }
+.directory-client-nav { display: flex; flex-wrap: wrap; gap: .7rem; }
+.directory-client-nav [aria-current="page"] { color: var(--text); font-weight: 600; }
+.directory-pinned-field { align-content: center; }
 .directory-filters { display: flex; flex-wrap: wrap; align-items: end; gap: .7rem; padding: .9rem; }
 .directory-filters > label, .directory-search { display: grid; gap: .35rem; }
 .directory-filters > label { flex: 0 1 12rem; min-width: 8rem; }

@@ -6,6 +6,7 @@ export const fieldMessages = Object.freeze({
   "ticketForm.createSubmit": "Создать заявку",
   "ticketForm.editSubmit": "Сохранить изменения",
   "ticketForm.saving": "Сохраняем…",
+  "ticketForm.replayRecommendationPermission": "Создание заявки пока не подтверждено. Для повтора с включённой рекомендацией нужно разрешение. Уточните, была ли создана заявка, прежде чем создавать её заново.",
   "ticketForm.cancel": "Отмена",
   "ticketForm.clientRequired": "Выберите активного клиента из списка.",
   "ticketForm.subjectLength": "Введите тему длиной от 2 до {max} символов.",

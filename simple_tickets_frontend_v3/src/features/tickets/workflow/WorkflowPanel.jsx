@@ -1,4 +1,6 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useEntityCatalog } from "../../../app/EntityReads.jsx";
+import { entityLabel, entityOptionLabels } from "../../../shared/entityNames.js";
 import { ConfirmationDialog } from "../../../app/layout.jsx";
 import { renderMessage, t } from "../../../shared/i18n/messages.js";
 import { normalizeStatus } from "../model.js";
@@ -16,34 +18,6 @@ const FEEDBACK_KEYS = {
   unconfirmed: "workflow.unconfirmed",
   conflict: "workflow.changed",
 };
-
-function useAdministrators(api, enabled) {
-  const [attempt, setAttempt] = useState(0);
-  const [result, setResult] = useState(null);
-  useEffect(() => {
-    if (!enabled || typeof api?.admins !== "function") return undefined;
-    const controller = new AbortController();
-    const { signal } = controller;
-    async function load() {
-      try {
-        const admins = await api.admins({ signal });
-        if (!signal.aborted) setResult({ api, attempt, phase: "ready", admins });
-      } catch (error) {
-        if (!signal.aborted) {
-          setResult({ api, attempt, phase: error?.status === 403 ? "forbidden" : "error", admins: [] });
-        }
-      }
-    }
-    load();
-    return () => controller.abort();
-  }, [api, attempt, enabled]);
-
-  if (!enabled || typeof api?.admins !== "function") return { phase: "forbidden", admins: [] };
-  return {
-    ...(result?.api === api && result.attempt === attempt ? result : { phase: "loading", admins: [] }),
-    retry: () => setAttempt((value) => value + 1),
-  };
-}
 
 function Field({ label, name, error, hint, required, children }) {
   const id = useId();
@@ -64,23 +38,17 @@ function Field({ label, name, error, hint, required, children }) {
   );
 }
 
-function candidateLabel(admin) {
-  const name = [admin.first_name, admin.last_name].filter(Boolean).join(" ");
-  return name
-    ? t("ticketForm.optionIdentity", { name, id: admin.employee_id })
-    : t("common.identifier", { id: admin.employee_id });
-}
-
 function ExecutorField({ catalog, candidates, value, onChange, error, locked }) {
   const control = useRef(null);
   const options = candidates ?? [];
+  const labels = entityOptionLabels(options, "employee_id");
   const disabled = locked || !options.length;
   const known = options.some((candidate) => candidate.employee_id === value);
   const hint = {
     loading: t("common.loading"),
     forbidden: t("workflow.executorCatalogForbidden"),
     error: t("workflow.executorCatalogError"),
-  }[catalog.phase] ?? (options.length ? "" : t("workflow.noExecutors"));
+  }[catalog.error?.status === 403 ? "forbidden" : catalog.phase] ?? (options.length ? "" : t("workflow.noExecutors"));
 
   return (
     <>
@@ -97,18 +65,18 @@ function ExecutorField({ catalog, candidates, value, onChange, error, locked }) 
             }}>
             <option value="">{t("workflow.selectExecutor")}</option>
             {value > 0 && !known && (
-              <option value={value} disabled>{t("common.identifier", { id: value })}</option>
+              <option value={value} disabled>{entityLabel(catalog, value)}</option>
             )}
             {options.map((admin) => (
-              <option value={admin.employee_id} key={admin.employee_id}>{candidateLabel(admin)}</option>
+              <option value={admin.employee_id} key={admin.employee_id}>{labels.get(admin.employee_id)}</option>
             ))}
           </select>
         )}
       </Field>
-      {catalog.phase === "error" && !locked && (
+      {catalog.phase === "error" && catalog.error?.status !== 403 && !locked && (
         <button className="btn workflow-retry" type="button" onClick={() => {
           control.current?.focus();
-          catalog.retry();
+          catalog.reload();
         }}>{t("common.retry")}</button>
       )}
     </>
@@ -210,14 +178,14 @@ function buildPayload(form, candidates, modes) {
 }
 
 function ActionForm({
-  form, heading, ticket, actorId, api, permissions, busy, blocked, allowed, onChange, onRun, onBack,
+  form, heading, ticket, actorId, permissions, busy, blocked, allowed, onChange, onRun, onBack,
 }) {
   const id = useId();
   const { action } = form;
   const [errors, setErrors] = useState({});
   const modes = workModes(ticket, action, { permissions });
-  const catalog = useAdministrators(api, action === ASSIGN && allowed);
-  const candidates = action === ASSIGN ? allowedExecutors(ticket, catalog.admins, { actorId }) : [];
+  const catalog = useEntityCatalog("admins", action === ASSIGN && allowed);
+  const candidates = catalog.data ? allowedExecutors(ticket, [...catalog.data.values()], { actorId }) : [];
   const locked = busy || blocked || !allowed;
   const canSubmit = !locked && (action !== ASSIGN || candidates.length > 0);
   const required = REQUIRES_REASON.has(action);
@@ -307,7 +275,6 @@ export default function WorkflowPanel({
   permissions = [],
   actorId,
   actorDepartmentId,
-  api,
   onRun,
   busy = false,
   feedback = null,
@@ -391,7 +358,7 @@ export default function WorkflowPanel({
       )}
       {formAction ? (
         <ActionForm key={formAction} form={form} heading={formHeading} ticket={ticket} actorId={actorId}
-          api={api} permissions={permissions} busy={busy} blocked={blocked} allowed={actions.includes(formAction)}
+          permissions={permissions} busy={busy} blocked={blocked} allowed={actions.includes(formAction)}
           onChange={onFormChange} onRun={onRun} onBack={() => {
             pendingFocus.current = formAction;
             onFormChange(null);
