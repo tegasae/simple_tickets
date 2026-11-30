@@ -100,7 +100,9 @@ class BrowserI4(unittest.TestCase):
         form = page.get_by_role("form", name="Создать клиента")
         form.get_by_role("textbox", name="Название", exact=True).fill(f"Клиент без просмотра {token_hex(4)}")
         created = self.record_request(page, "POST", f"{API}/clients/", self.button(form, "Создать"), 201).json()
-        expect(page.get_by_role("status").filter(has_text=f"Запись № {created['client_id']} создана.")).to_be_visible()
+        expect(page.get_by_role("status").filter(
+            has_text=f"Запись «{created['name']}» создана. Номер — {created['client_id']}."
+        )).to_be_visible()
         expect(page).to_have_url(ORIGIN + "/clients/new")
         expect(page.get_by_role("link", name="К списку", exact=True)).to_have_count(0)
         self.assertEqual(reads, [])
@@ -143,7 +145,9 @@ class BrowserI4(unittest.TestCase):
         self.assertEqual(len(attempts), 2)
         self.assertTrue(attempts[0][0])
         self.assertEqual(attempts[0], attempts[1])
-        expect(page.get_by_role("status").filter(has_text=f"Запись № {replayed['client_id']} создана.")).to_be_visible()
+        expect(page.get_by_role("status").filter(
+            has_text=f"Запись «{replayed['name']}» создана. Номер — {replayed['client_id']}."
+        )).to_be_visible()
         viewer = self.page_for("catalog_reader", "/clients")
         expect(viewer.get_by_role("row").filter(has_text=title)).to_have_count(1)
 

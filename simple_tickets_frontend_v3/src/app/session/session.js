@@ -6,6 +6,18 @@ export const REFRESH_STORAGE_KEY = 'simple-tickets.v3.refresh';
 const PERMISSIONS_PATH = '/admin/admins/permissions';
 const TICKET_VIEW = 'ticket.view';
 const NO_PERMISSIONS = Object.freeze([]);
+const DIRECTORY_READ_PERMISSIONS = {
+  clients: 'client.view', users: 'user.view', admins: 'admin.view', departments: 'department.view',
+};
+
+function readPermissionFor(path) {
+  if (/^\/admin\/tickets(?:[/?]|$)/.test(path)) return TICKET_VIEW;
+  if (path === PERMISSIONS_PATH) return null;
+  const directory = /^\/admin\/(clients|users|admins|departments)(?:[/?]|$)/.exec(path);
+  if (directory) return DIRECTORY_READ_PERMISSIONS[directory[1]];
+  const roles = /^\/admin\/roles\/(admin|user)(?:\/\d+)?(?:\?|$)/.exec(path);
+  return roles ? (roles[1] === 'admin' ? 'role.assign' : 'role_user.assign') : null;
+}
 
 function browserStorage() {
   try {
@@ -25,6 +37,7 @@ function createContext(refreshToken = null) {
     refresh: null,
     permissions: null,
     permissionRevision: 0,
+    readDenialRevision: 0,
     rolesChanging: false,
   };
 }
@@ -227,16 +240,21 @@ export function createSession({ api = createApi(), storage = browserStorage() } 
   }
 
   async function loadPermissions(context, revision = context.permissionRevision) {
+    const denialRevision = context.readDenialRevision;
     const data = await read(context, PERMISSIONS_PATH);
     assertCurrent(context);
-    if (revision !== context.permissionRevision) {
+    if (revision !== context.permissionRevision || denialRevision !== context.readDenialRevision) {
       return false;
     }
     if (!Array.isArray(data?.permissions) ||
         data.permissions.some((permission) => typeof permission !== 'string' || permission.length === 0)) {
       throw new ApiError(200, 'invalid-response');
     }
-    const permissions = Object.freeze([...new Set(data.permissions)]);
+    const reported = [...new Set(data.permissions)];
+    const previous = snapshot.permissions;
+    const permissions = reported.length === previous.length && reported.every((permission) => previous.includes(permission))
+      ? previous
+      : Object.freeze(reported);
     if (snapshot.permissions.includes(TICKET_VIEW) && !permissions.includes(TICKET_VIEW)) {
       context.permissionRevision += 1;
     }
@@ -247,10 +265,11 @@ export function createSession({ api = createApi(), storage = browserStorage() } 
     return true;
   }
 
-  function withdrawTicketView(context, error) {
-    context.permissionRevision += 1;
+  function withdrawReadPermission(context, permission, error) {
+    if (permission === TICKET_VIEW) context.permissionRevision += 1;
+    context.readDenialRevision += 1;
     publish('authenticated', {
-      permissions: Object.freeze(snapshot.permissions.filter((permission) => permission !== TICKET_VIEW)),
+      permissions: Object.freeze(snapshot.permissions.filter((granted) => granted !== permission)),
       actorId: snapshot.actorId,
       error,
     });
@@ -412,8 +431,8 @@ export function createSession({ api = createApi(), storage = browserStorage() } 
         throw new ApiError(401);
       }
       if (snapshot.checkingPermissions) throw new ApiError(0, 'stale-permissions');
-      const readsTicket = /^\/admin\/tickets(?:[/?]|$)/.test(path);
-      if (readsTicket && !snapshot.permissions.includes(TICKET_VIEW)) {
+      const readPermission = readPermissionFor(path);
+      if (readPermission && !snapshot.permissions.includes(readPermission)) {
         throw new ApiError(403);
       }
       const revision = context.permissionRevision;
@@ -428,8 +447,8 @@ export function createSession({ api = createApi(), storage = browserStorage() } 
           throw new ApiError(0, 'stale-permissions');
         }
         if (error?.status === 403 && current === context && path !== PERMISSIONS_PATH) {
-          if (readsTicket) {
-            withdrawTicketView(context, error);
+          if (readPermission) {
+            if (snapshot.permissions.includes(readPermission)) withdrawReadPermission(context, readPermission, error);
           } else {
             await reloadPermissions(context);
             assertCurrent(context);
@@ -442,6 +461,7 @@ export function createSession({ api = createApi(), storage = browserStorage() } 
       if (context.permissionRevision !== revision) {
         throw new ApiError(0, 'stale-permissions');
       }
+      if (readPermission && !snapshot.permissions.includes(readPermission)) throw new ApiError(403);
       return data;
     },
 

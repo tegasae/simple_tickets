@@ -1,6 +1,8 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { ErrorPanel, RouteLink, StatePanel } from "../../app/layout.jsx";
 import { queueOptions, queuePath, sizeOptions } from "../../app/routes.js";
+import { useEntityNames } from "../../app/EntityReads.jsx";
+import { entityLabel } from "../../shared/entityNames.js";
 import { getMessageRevision, t } from "../../shared/i18n/messages.js";
 import { formatDateTime, formatNumber, normalizeTicket, paginate, selectTickets, statusLabel, urgencyLabel } from "./model.js";
 
@@ -22,10 +24,15 @@ export default function QueuePage({
   route, result, navigate, updateRoute, criteria, setCriteria, openTicket, returnFocus, onFocusRestored, canHotline,
 }) {
   const rows = useMemo(() => (result.data ?? []).map(normalizeTicket), [result.data]);
+  const clientIds = useMemo(() => rows.map((row) => row.client_id), [rows]);
+  const executorIds = useMemo(() => rows.map((row) => row.current_executor_id), [rows]);
+  const clients = useEntityNames("clients", clientIds);
+  const executors = useEntityNames("admins", executorIds);
   const messages = getMessageRevision();
   const { search, status, urgency } = criteria;
-  const filtered = useMemo(() => selectTickets(rows, { search, status, urgency, sort: route.sort }),
-    [rows, search, status, urgency, route.sort, messages]);
+  const filtered = useMemo(() => selectTickets(rows, {
+    search, status, urgency, sort: route.sort, clients: clients.data, executors: executors.data,
+  }), [rows, search, status, urgency, route.sort, messages, clients.data, executors.data]);
   const page = paginate(filtered, route.number, route.size);
   const hasRows = filtered.length > 0;
   const range = hasRows ? t("queue.range", {
@@ -178,8 +185,8 @@ export default function QueuePage({
                       </td>
                       <td><span className="badge" data-status={row.status}>{statusLabel(row.status)}</span></td>
                       <td className="time-cell">{formatDateTime(row.createdAt)}</td>
-                      <td>{row.client_id || t("common.missing")}</td>
-                      <td>{row.current_executor_id || t("common.missing")}</td>
+                      <td>{entityLabel(clients, row.client_id)}</td>
+                      <td>{entityLabel(executors, row.current_executor_id)}</td>
                     </tr>
                   ))}
                 </tbody>

@@ -422,6 +422,44 @@ test('a denial outside tickets keeps unrelated ticket rights when permissions ca
   assert.deepEqual(session.getSnapshot().permissions, PERMISSIONS.permissions);
 });
 
+test('a directory denial withdraws names and ignores an older permissions response', async () => {
+  const granted = { permissions: ['ticket.view', 'client.view', 'admin.view'] };
+  const earlierCheck = deferred();
+  const earlierRead = deferred();
+  const clientPath = '/admin/clients/1';
+  let permissionReads = 0;
+  let clientReads = 0;
+  const { session } = sessionFixture({
+    login: async () => tokenPair('first'),
+    get: async path => {
+      if (path === PERMISSIONS_PATH) {
+        permissionReads += 1;
+        return permissionReads === 2 ? earlierCheck.promise : granted;
+      }
+      if (path === clientPath) {
+        clientReads += 1;
+        if (clientReads === 1) return earlierRead.promise;
+        if (clientReads === 2) throw httpError(403);
+      }
+      return { name: 'Тестовая запись' };
+    },
+  });
+  assert.equal(await session.login('operator', 'test-password'), true);
+  const check = session.reloadPermissions();
+  const pending = assert.rejects(session.get(clientPath), { status: 403 });
+  await assert.rejects(session.get(clientPath), { status: 403 });
+  assert.deepEqual(session.getSnapshot().permissions, ['ticket.view', 'admin.view']);
+  earlierCheck.resolve(granted);
+  earlierRead.resolve({ name: 'Прежнее имя' });
+  assert.equal(await check, false);
+  await pending;
+  await assert.rejects(session.get(clientPath), { status: 403 });
+  assert.equal(clientReads, 2);
+  await assert.doesNotReject(session.get(TICKET_PATH));
+  assert.equal(await session.reloadPermissions(), true);
+  assert.deepEqual(session.getSnapshot().permissions, granted.permissions);
+});
+
 test('temporary refresh failure supports retry; confirmed rejection clears only the affected session', async () => {
   let refreshes = 0;
   const api = {

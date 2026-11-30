@@ -33,6 +33,18 @@ test("search matches the ID, subject, localized status and stable code", () => {
   assert.deepEqual(selectTickets(rows, { status: "created" }).map((row) => row.ticket_id), [1]);
 });
 
+test("queue search includes available client and executor names", () => {
+  const rows = [
+    { ...sample(1, "created", null), client_id: 7 },
+    { ...sample(2, "accepted", null), current_executor_id: 12 },
+  ];
+  const clients = new Map([[7, { name: "Учебная мастерская" }]]);
+  const executors = new Map([[12, { first_name: "Алёна", last_name: "Диспетчер" }]]);
+  assert.deepEqual(selectTickets(rows, { search: "мастерская", clients }), [rows[0]]);
+  assert.deepEqual(selectTickets(rows, { search: "алена диспетчер", executors }), [rows[1]]);
+  assert.deepEqual(selectTickets(rows, { search: "мастерская" }), []);
+});
+
 test("sorts the whole filtered result before pagination, preserves a tie breaker and puts missing dates last", () => {
   const rows = [
     sample(4, "created", null),

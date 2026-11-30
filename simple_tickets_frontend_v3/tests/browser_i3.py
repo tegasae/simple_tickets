@@ -79,7 +79,7 @@ class BrowserI3(unittest.TestCase):
         form = self.form(dispatcher, "Назначить исполнителя")
         field = form.get_by_role("combobox", name="Исполнитель", exact=True)
         worker_id = ACCOUNTS["workflow"]["actors"]["worker"]
-        expect(field.get_by_role("option", name=f"Исполнитель И3 · № {worker_id}", exact=True)).to_be_attached()
+        expect(field.get_by_role("option", name="Исполнитель И3", exact=True)).to_be_attached()
         expect(field.get_by_role("option", name="Внешний Оператор", exact=False)).to_have_count(0)
         expect(field.get_by_role("option", name="Отключённый Исполнитель", exact=False)).to_have_count(0)
         expect(field.get_by_role("option", name="Диспетчер И3", exact=False)).to_have_count(0)
