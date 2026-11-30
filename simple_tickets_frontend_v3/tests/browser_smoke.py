@@ -47,6 +47,12 @@ class BrowserSmoke(unittest.TestCase):
         if SCREENSHOTS is not None:
             page.screenshot(path=str(SCREENSHOTS / name), animations="disabled")
 
+    @staticmethod
+    def assert_printing_ticket(page):
+        expect(page.get_by_role("heading", level=1, name="Заявка № 1", exact=True)).to_be_visible()
+        expect(page.get_by_role("region", name="Описание", exact=True)
+               .get_by_text("Проверка печати", exact=True)).to_be_visible()
+
     def test_reader_search_keyboard_card_back_reload_and_logout(self):
         page = self.page()
         page.goto(ORIGIN + "/tickets?queue=open")
@@ -71,7 +77,7 @@ class BrowserSmoke(unittest.TestCase):
         ticket_href = ticket_link.get_attribute("href")
         ticket_link.focus()
         ticket_link.press("Enter")
-        expect(page.get_by_role("heading", name="Проверка печати")).to_be_visible()
+        self.assert_printing_ticket(page)
         expect(page.get_by_text("Синтетический комментарий")).to_be_visible()
         self.capture(page, "i1-ticket.png")
         page.get_by_role("button", name="История").click()
@@ -81,11 +87,11 @@ class BrowserSmoke(unittest.TestCase):
         expect(search).to_have_value("Принято")
         expect(ticket_link).to_be_focused()
         ticket_link.press("Enter")
-        expect(page.get_by_role("heading", name="Проверка печати")).to_be_visible()
+        self.assert_printing_ticket(page)
         old_refresh = page.evaluate("(key) => !!sessionStorage.getItem(key)", REFRESH_KEY)
         self.assertTrue(old_refresh)
         page.reload()
-        expect(page.get_by_role("heading", name="Проверка печати")).to_be_visible()
+        self.assert_printing_ticket(page)
         self.assertEqual(urlsplit(page.url).path, ticket_href)
 
         page.get_by_role("button", name="Выйти").click()
@@ -122,11 +128,11 @@ class BrowserSmoke(unittest.TestCase):
         self.assertEqual(protected_requests, [])
 
         popup.get_by_role("row").filter(has_text="Проверка печати").get_by_role("link").click()
-        expect(popup.get_by_role("heading", name="Проверка печати")).to_be_visible()
+        self.assert_printing_ticket(popup)
         with popup.expect_response(refresh_url) as still_active:
             popup.reload()
         self.assertEqual(still_active.value.status, 200)
-        expect(popup.get_by_role("heading", name="Проверка печати")).to_be_visible()
+        self.assert_printing_ticket(popup)
 
     def test_invalid_login_returns_keyboard_focus_to_password_for_retry(self):
         page = self.page()
@@ -151,7 +157,7 @@ class BrowserSmoke(unittest.TestCase):
         with page.expect_response(login_url) as accepted:
             password.press("Enter")
         self.assertEqual(accepted.value.status, 200)
-        expect(page.get_by_role("heading", name="Проверка печати")).to_be_visible()
+        self.assert_printing_ticket(page)
 
     def test_restricted_admin_direct_route_makes_no_ticket_request(self):
         page = self.page()

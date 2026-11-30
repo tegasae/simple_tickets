@@ -167,8 +167,7 @@ export default function TicketPage({
     <article className="ticket-detail">
       {back}
       <header className="page-head">
-        <p className="ticket-number">{t("common.identifier", { id })}</p>
-        <h1 ref={heading} tabIndex={-1}>{ticket.text_of_ticket || t("common.missing")}</h1>
+        <h1 ref={heading} tabIndex={-1}>{t("ticket.heading", { id })}</h1>
         <span className="badge" data-status={ticket.status}>{statusLabel(ticket.status)}</span>
         {canEdit && !record.editing && <button type="button" className="btn ticket-edit-button"
           onClick={() => { moveEditFocus.current = true; work.beginEdit(id, ticket); }}>{t("work.edit")}</button>}
@@ -177,8 +176,9 @@ export default function TicketPage({
       <div className="detail-grid">
         <section className="panel detail-panel" aria-labelledby="description-heading">
           <h2 id="description-heading">{t("ticket.description")}</h2>
-          <p className="description">{ticket.description || t("common.missing")}</p>
-          {ticket.remote_work_recommended && <p className="notice">{t("ticket.remoteRecommended")}</p>}
+          {ticket.text_of_ticket && <p className="description">{ticket.text_of_ticket}</p>}
+          {(ticket.description || !ticket.text_of_ticket) &&
+            <p className="description">{ticket.description || t("common.missing")}</p>}
         </section>
         <section className="panel detail-panel" aria-labelledby="references-heading">
           <h2 id="references-heading">{t("ticket.references")}</h2>

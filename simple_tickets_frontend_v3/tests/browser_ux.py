@@ -36,8 +36,8 @@ class BrowserUX(unittest.TestCase):
         cls.references = cls.data["references"]
         cls.ticket = cls.data["ticket"]
 
-    def page(self):
-        context = self.browser.new_context(viewport={"width": 1440, "height": 900}, timezone_id="UTC")
+    def page(self, *, width=1440):
+        context = self.browser.new_context(viewport={"width": width, "height": 900}, timezone_id="UTC")
         self.addCleanup(context.close)
         errors = []
         self.addCleanup(lambda: self.assertEqual(errors, [], "Browser emitted an uncaught JavaScript error"))
@@ -100,17 +100,21 @@ class BrowserUX(unittest.TestCase):
     def employees(self):
         return f"/clients/{self.references['client']}/employees"
 
+    def assert_seeded_ticket(self, page):
+        expect(self.heading(page, f"Заявка № {self.ticket['id']}")).to_be_visible()
+        expect(page.get_by_role("region", name="Описание", exact=True)
+               .get_by_text(self.ticket["title"], exact=True)).to_be_visible()
+
     def test_ticket_name_links_comments_and_department(self):
         page = self.page()
         self.login(page, "ux_manager", self.ticket_path)
-        expect(self.heading(page, self.ticket["title"])).to_be_visible()
+        self.assert_seeded_ticket(page)
         article = page.get_by_role("article")
         for name in (CLIENT, REQUESTER, CONTACT):
             expect(article.get_by_role("link", name=re.compile(re.escape(name))).first).to_be_visible()
         expect(article.get_by_text(DEPARTMENT, exact=True).first).to_be_visible()
         expect(article.get_by_text(EXECUTOR, exact=True).first).to_be_visible()
         expect(article.get_by_text("Синтетическая заметка исполнителя", exact=True)).to_be_visible()
-        expect(article.get_by_text(f"№ {self.ticket['id']}", exact=True).first).to_be_visible()
         self.capture(page, "01-ticket-names.png")
         self.button(article, "История").click()
         expect(article.get_by_text("Тестовый Оператор", exact=True)).to_be_visible()
@@ -124,7 +128,7 @@ class BrowserUX(unittest.TestCase):
         expect(self.heading(page, "Вход сотрудника")).to_be_visible()
         calls = self.requests(page)
         self.sign_in(page, "reader")
-        expect(self.heading(page, self.ticket["title"])).to_be_visible()
+        self.assert_seeded_ticket(page)
         for name in (CLIENT, REQUESTER, CONTACT, EXECUTOR, DEPARTMENT):
             expect(page.get_by_text(name, exact=True)).to_have_count(0)
         self.assertEqual(self.catalogs(calls), [])
@@ -145,7 +149,7 @@ class BrowserUX(unittest.TestCase):
 
                 page.route(re.compile(r"/api/admin/(?:clients|users|admins|departments)(?:/|$)"), deny_catalog)
                 self.login(page, "ux_viewer", self.ticket_path)
-                expect(self.heading(page, self.ticket["title"])).to_be_visible()
+                self.assert_seeded_ticket(page)
                 expect(page.get_by_role("article").get_by_text("Синтетическая заметка исполнителя")).to_be_visible()
                 fallback = {403: "нет доступа к сведениям", 404: "сведения недоступны", 503: "не удалось загрузить имя"}
                 display = f"№ {self.references['client']} · {fallback[status]}"
@@ -270,21 +274,19 @@ class BrowserUX(unittest.TestCase):
                                                 planned.element_handle()))
         self.capture(page, "02-hotline-default.png")
         subject = form.get_by_role("textbox", name="Тема заявки", exact=True)
+        tickets = {}
         for value in (True, False):
             if not value:
                 page.get_by_role("button", name="Создать ещё одну", exact=True).click()
                 expect(recommendation).to_be_checked()
                 recommendation.uncheck()
-            client = form.get_by_role("combobox", name="Клиент", exact=True)
-            client.fill(CLIENT)
-            option = form.get_by_role("option", name=re.compile(re.escape(CLIENT))).first
-            expect(option).to_be_visible()
-            option.click()
+            self.choose_client(form)
             subject.fill(f"Проверка рекомендации {token_hex(4)}")
             saved = self.response(page, "POST", "/api/admin/tickets/", self.button(form, "Создать заявку").click, 201)
             self.assertIs(saved.request.post_data_json["remote_work_recommended"], value)
-            self.assertIs(saved.json()["remote_work_recommended"], value)
-        ticket_id = saved.json()["ticket_id"]
+            tickets[value] = saved.json()
+            self.assertIs(tickets[value]["remote_work_recommended"], value)
+        ticket_id = tickets[False]["ticket_id"]
         page.get_by_role("link", name=re.compile(r"^Открыть заявку")).click()
         expect(page).to_have_url(re.compile(rf"/tickets/{ticket_id}$"))
         self.button(page, "Редактировать заявку").click()
@@ -294,6 +296,85 @@ class BrowserUX(unittest.TestCase):
         self.button(page, "Редактировать заявку").click()
         expect(edit.get_by_role("checkbox", name=RECOMMENDED, exact=True)).not_to_be_checked()
         self.assertFalse(any(method == "PATCH" for method, _ in calls), "opening a saved record wrote to the API")
+
+        page.get_by_role("link", name="Заявки", exact=True).click()
+        page.get_by_role("link", name="Горячая линия", exact=True).click()
+        table = page.get_by_role("table", name="Заявки", exact=True)
+        recommended = tickets[True]
+        recommended_id = recommended["ticket_id"]
+        heading = f"Заявка № {recommended_id}"
+        row = table.get_by_role("row").filter(has_text=recommended["text_of_ticket"])
+        row_link = row.get_by_role("link", name=f"№ {recommended_id}", exact=True)
+        expect(row_link).to_be_visible()
+        expect(table.get_by_text(tickets[False]["text_of_ticket"], exact=True)).to_have_count(0)
+        expect(table.get_by_text(RECOMMENDED, exact=True)).to_have_count(0)
+        self.assertEqual(recommended["department_id"], 0)
+        self.assertEqual(recommended["statuses"][-1]["status"], "created")
+
+        row_link.click()
+        expect(self.heading(page, heading)).to_be_visible()
+        expect(page.get_by_role("article").get_by_text(RECOMMENDED, exact=True)).to_have_count(0)
+        expect(self.button(page, "Взято в работу на горячей линии")).to_have_count(0)
+        endpoint = f"/api/admin/tickets/{recommended_id}/remote-work-recommended"
+        check = edit.get_by_role("checkbox", name=RECOMMENDED, exact=True)
+        for value in (False, True):
+            self.button(page, "Редактировать заявку").click()
+            expect(check).to_be_checked(checked=not value)
+            check.set_checked(value)
+            updated = self.response(page, "PATCH", endpoint, self.button(edit, "Сохранить изменения").click)
+            self.assertIs(updated.json()["remote_work_recommended"], value)
+            expect(page.get_by_text("Изменения сохранены.", exact=True)).to_be_visible()
+            page.get_by_role("link", name="К списку заявок", exact=True).click()
+            expect(page).to_have_url(re.compile(r"/tickets\?queue=hotline(?:&|$)"))
+            if not value:
+                expect(page.get_by_role("heading", name="В этой очереди пока нет заявок")).to_be_visible()
+                expect(row_link).to_have_count(0)
+                tabs = page.get_by_role("navigation", name="Открытые заявки", exact=True)
+                tabs.get_by_role("link", name=re.compile(rf"^№ {recommended_id}\b")).click()
+                expect(self.heading(page, heading)).to_be_visible()
+            else:
+                expect(row_link).to_be_visible()
+
+    @staticmethod
+    def choose_client(form):
+        client = form.get_by_role("combobox", name="Клиент", exact=True)
+        client.fill(CLIENT)
+        form.get_by_role("option", name=CLIENT, exact=True).click()
+
+    def test_long_subject_is_plain_text_and_wraps_at_320_px(self):
+        page = self.page(width=320)
+        self.login(page, "ux_manager", "/tickets/new")
+        form = page.get_by_role("form", name="Новая заявка")
+        self.choose_client(form)
+        form.get_by_role("checkbox", name=RECOMMENDED, exact=True).uncheck()
+        title = "ДлиннаяТемаБезПробелов" * 40
+        description = "Самостоятельное описание заявки"
+        form.get_by_role("textbox", name="Тема заявки", exact=True).fill(title)
+        form.get_by_role("textbox", name="Описание", exact=True).fill(description)
+        created = self.response(page, "POST", "/api/admin/tickets/", self.button(form, "Создать заявку").click, 201)
+        ticket_id = created.json()["ticket_id"]
+        page.get_by_role("link", name=re.compile(r"^Открыть заявку")).click()
+        expect(self.heading(page, f"Заявка № {ticket_id}")).to_be_visible()
+        expect(page).to_have_title(f"Заявка № {ticket_id} · Simple Tickets")
+        region = page.get_by_role("region", name="Описание", exact=True)
+        subject = region.get_by_text(title, exact=True)
+        expect(subject).to_be_visible()
+        expect(region.get_by_text(description, exact=True)).to_be_visible()
+        expect(page.get_by_role("heading", name=title, exact=True)).to_have_count(0)
+        layout = subject.evaluate("""element => {
+          const range = document.createRange();
+          range.selectNodeContents(element);
+          return {
+            tag: element.tagName,
+            lines: [...range.getClientRects()].map(rect => rect.right),
+            width: document.documentElement.clientWidth,
+            scroll: document.documentElement.scrollWidth
+          };
+        }""")
+        self.assertEqual(layout["tag"], "P")
+        self.assertGreater(len(layout["lines"]), 1)
+        self.assertLessEqual(max(layout["lines"]), layout["width"] + 1)
+        self.assertLessEqual(layout["scroll"], layout["width"])
 
     def open_employee_list(self, page):
         link = page.get_by_role("link", name="Сотрудники", exact=True).and_(page.locator(f'a[href="{self.employees}"]'))

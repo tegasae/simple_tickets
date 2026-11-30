@@ -140,7 +140,7 @@ tr:hover td, tr:focus-within td { background: var(--panel-soft); }
 .detail-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: .8rem; margin-bottom: .8rem; }
 .detail-panel { padding: .95rem; min-width: 0; overflow-wrap: anywhere; }
 .description, .timeline p { white-space: pre-wrap; }
-.notice { margin-top: .8rem; color: var(--accent-dark); font-weight: 600; }
+.description + .description { margin-top: .65rem; }
 .metadata { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: .55rem; margin: 0; }
 .metadata dt { color: var(--muted); }
 .metadata dd { margin: 0; font-weight: 600; }

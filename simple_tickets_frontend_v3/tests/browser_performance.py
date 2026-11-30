@@ -182,7 +182,7 @@ CLICK_AND_MEASURE = r"""async (trigger, options) => {
                 document.querySelector(".search-value")?.textContent.includes(options.term) &&
                 rows().every(row => row.cells[1].textContent.includes(options.term));
         }
-        return document.querySelector(".ticket-detail h1")?.textContent === options.title &&
+        return document.querySelector(".ticket-detail h1")?.textContent === options.heading &&
             Boolean(resource());
     }
     let notify;
@@ -283,7 +283,7 @@ def run_tier(browser, directory, count, repetitions, warmups):
             # reads the detail on each switch, so record that separately.
             for sequence, ticket in enumerate(tickets[-2:]):
                 page.locator(f"#ticket-link-{ticket['ticket_id']}").click()
-                expect(page.locator(".ticket-detail h1")).to_have_text(ticket["text_of_ticket"])
+                expect(page.locator(".ticket-detail h1")).to_have_text(f"Заявка № {ticket['ticket_id']}")
                 if sequence == 0:
                     page.get_by_role("link", name="К списку заявок", exact=True).click()
 
@@ -293,7 +293,7 @@ def run_tier(browser, directory, count, repetitions, warmups):
                 ticket = details[sequence % 2]
                 ticket_id = ticket["ticket_id"]
                 data = do_measure(page.locator(f"#work-tab-{ticket_id}"), "ticket",
-                                  title=ticket["text_of_ticket"], resource=f"/api/admin/tickets/{ticket_id}")
+                                  heading=f"Заявка № {ticket_id}", resource=f"/api/admin/tickets/{ticket_id}")
                 if sequence >= warmups:
                     switches.append(data)
 

@@ -37,7 +37,9 @@ class BrowserI3(unittest.TestCase):
         with page.expect_response(f"{API}/admins/permissions") as permissions:
             password.press("Enter")
         self.assertEqual(permissions.value.status, 200)
-        expect(page.get_by_role("heading", level=1, name=ticket["title"], exact=True)).to_be_visible()
+        expect(page.get_by_role("heading", level=1, name=f"Заявка № {ticket['id']}", exact=True)).to_be_visible()
+        expect(page.get_by_role("region", name="Описание", exact=True)
+               .get_by_text(ticket["title"], exact=True)).to_be_visible()
         return page, f"{API}/tickets/{ticket['id']}"
 
     @staticmethod
@@ -130,13 +132,47 @@ class BrowserI3(unittest.TestCase):
         self.assertEqual(rejected["statuses"][-1]["comment"], "Синтетическая причина проверки")
         self.assertEqual(len(writes), 1)
 
+    def test_hotline_action_availability_and_queue_membership_are_independent(self):
+        scenarios = ACCOUNTS["workflow"]["tickets"]
+        operator, _ = self.page_for("hotline", "hotline")
+        expect(self.action(operator, HOTLINE)).to_be_visible()
+        operator.goto(ORIGIN + "/tickets?queue=hotline")
+        queue = operator.get_by_role("table", name="Заявки")
+        expect(queue).to_be_visible()
+        for scenario in ("hotline", "hotline_assigned", "hotline_no_department"):
+            expect(queue.get_by_role("cell", name=scenarios[scenario]["title"], exact=True)).to_be_visible()
+        for scenario in ("not_recommended", "hotline_closed"):
+            expect(queue.get_by_role("cell", name=scenarios[scenario]["title"], exact=True)).to_have_count(0)
+        expect(queue.get_by_text("Рекомендовано для горячей линии", exact=True)).to_have_count(0)
+
+        for profile, scenario, allowed in (
+            ("hotline", "hotline_assigned", True),
+            ("hotline", "hotline_no_department", False),
+            ("peer_hotline", "hotline_assigned", False),
+            ("hotline", "hotline_closed", False),
+        ):
+            with self.subTest(profile=profile, scenario=scenario):
+                card, _ = self.page_for(profile, scenario)
+                expect(self.action(card, HOTLINE)).to_have_count(int(allowed))
+                expect(card.get_by_role("article").get_by_text(
+                    "Рекомендовано для горячей линии", exact=True
+                )).to_have_count(0)
+
+        outsider, endpoint = self.page_for("outside_hotline", "hotline")
+        with outsider.expect_response(lambda response: response.url == endpoint + "/start-remote-work" and
+                                      response.request.method == "PATCH") as refused:
+            self.action(outsider, HOTLINE).click()
+        self.assertEqual(refused.value.status, 400)
+        self.expect_status(outsider, "accepted", "Принято")
+
     def test_hotline_lost_response_is_reconciled_without_replay(self):
         page, endpoint = self.page_for("hotline", "hotline")
         page.get_by_role("link", name="Заявки", exact=True).click()
         page.get_by_role("link", name="Горячая линия", exact=True).click()
         ticket = ACCOUNTS["workflow"]["tickets"]["hotline"]
         row = page.get_by_role("row").filter(has_text=ticket["title"])
-        expect(row.get_by_text("Рекомендовано для горячей линии", exact=True)).to_be_visible()
+        expect(row).to_be_visible()
+        expect(row.get_by_text("Рекомендовано для горячей линии", exact=True)).to_have_count(0)
         unapproved = ACCOUNTS["workflow"]["tickets"]["not_recommended"]["title"]
         expect(page.get_by_role("row").filter(has_text=unapproved)).to_have_count(0)
         row.get_by_role("link", name=f"№ {ticket['id']}", exact=True).click()
@@ -175,6 +211,9 @@ class BrowserI3(unittest.TestCase):
         self.assertIs(ticket["statuses"][-1]["work_is_remote"], True)
         self.assertEqual([(method, url) for method, url in methods if method == "PATCH"],
                          [("PATCH", endpoint + "/start-remote-work")])
+        expect(action).to_have_count(0)
+        page.get_by_role("link", name="К списку заявок", exact=True).click()
+        expect(row).to_be_visible()
 
     def test_unchanged_or_unrelated_history_cannot_confirm_an_uncertain_write(self):
         page, endpoint = self.page_for("dispatcher", "unknown_unchanged")

@@ -128,6 +128,7 @@ export const referenceMessages = Object.freeze({
   "queue.empty.hint": "Измените запрос или сбросьте условия поиска.",
   "ticket.number": "№",
   "ticket.title": "Тема",
+  "ticket.heading": "Заявка № {id}",
   "ticket.status": "Статус",
   "ticket.createdAt": "Дата создания",
   "ticket.client": "Клиент",

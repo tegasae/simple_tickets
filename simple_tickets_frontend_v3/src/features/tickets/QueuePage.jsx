@@ -180,9 +180,7 @@ export default function QueuePage({
                           {t("common.identifier", { id: row.ticket_id })}
                         </RouteLink>
                       </td>
-                      <td className="ticket-title-cell">{row.text_of_ticket || t("common.missing")}
-                        {row.remote_work_recommended && <div className="muted">{t("ticket.remoteRecommended")}</div>}
-                      </td>
+                      <td className="ticket-title-cell">{row.text_of_ticket || t("common.missing")}</td>
                       <td><span className="badge" data-status={row.status}>{statusLabel(row.status)}</span></td>
                       <td className="time-cell">{formatDateTime(row.createdAt)}</td>
                       <td>{entityLabel(clients, row.client_id)}</td>
