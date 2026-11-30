@@ -200,6 +200,7 @@ class BrowserUX(unittest.TestCase):
         expected = Counter({
             f"/api/admin/clients/{self.references['client']}": 1,
             f"/api/admin/admins/{self.data['actors']['ux_manager']}": 1,
+            f"/api/admin/departments/{self.references['department']}": 1,
         })
         for count in (100, 5000):
             with self.subTest(rows=count):
@@ -217,7 +218,8 @@ class BrowserUX(unittest.TestCase):
                 table = page.get_by_role("table", name="Заявки")
                 expect(table.get_by_role("row")).to_have_count(26)
                 expect(table.get_by_role("cell", name=CLIENT, exact=True).first).to_be_visible()
-                expect(table.get_by_role("cell", name=EXECUTOR, exact=True).first).to_be_visible()
+                expect(table.get_by_role("cell", name=DEPARTMENT, exact=True).first).to_be_visible()
+                expect(table.locator("tbody tr").first.get_by_role("cell", name=EXECUTOR, exact=True)).to_have_count(2)
                 self.button(page, "Далее").click()
                 expect(table.get_by_role("cell", name=CLIENT, exact=True).first).to_be_visible()
                 self.assertEqual(Counter(self.catalogs(calls)), expected)
@@ -232,7 +234,8 @@ class BrowserUX(unittest.TestCase):
             template = next(ticket for ticket in response.json() if ticket["ticket_id"] == self.ticket["id"])
             route.fulfill(status=200, json=[
                 {**template, "ticket_id": self.ticket["id"] + index, "client_id": 10000 + index,
-                 "current_executor_id": 20000 + index}
+                 "current_executor_id": 20000 + index, "department_id": 30000 + index,
+                 "last_executor_id": 40000 + index}
                 for index in range(size)
             ])
 
@@ -244,21 +247,34 @@ class BrowserUX(unittest.TestCase):
         def staff(route):
             template = route.fetch().json()[0]
             route.fulfill(status=200, json=[
-                {**template, "employee_id": 20000 + index, "first_name": "Оператор", "last_name": f"Нагрузки {index}"}
+                {**template, "employee_id": offset + index, "first_name": "Оператор", "last_name": f"{kind} {index}"}
+                for offset, kind in ((20000, "Текущий"), (40000, "Последний"))
+                for index in range(size)
+            ])
+
+        def departments(route):
+            template = route.fetch().json()[0]
+            route.fulfill(status=200, json=[
+                {**template, "department_id": 30000 + index, "name": f"Отдел нагрузки {index}"}
                 for index in range(size)
             ])
 
         page.route("**/api/admin/tickets/open", queue)
         page.route("**/api/admin/clients/", clients)
         page.route("**/api/admin/admins/", staff)
+        page.route("**/api/admin/departments/", departments)
         self.login(page, "ux_viewer", "/tickets?queue=open")
         table = page.get_by_role("table", name="Заявки")
         expect(table.get_by_role("row")).to_have_count(26)
         expect(table.get_by_role("cell", name="Клиент нагрузки 4999", exact=True)).to_be_visible()
-        expect(table.get_by_role("cell", name="Оператор Нагрузки 4999", exact=True)).to_be_visible()
+        expect(table.get_by_role("cell", name="Оператор Текущий 4999", exact=True)).to_be_visible()
+        expect(table.get_by_role("cell", name="Оператор Последний 4999", exact=True)).to_be_visible()
+        expect(table.get_by_role("cell", name="Отдел нагрузки 4999", exact=True)).to_be_visible()
         self.button(page, "Далее").click()
         expect(table.get_by_role("cell", name="Клиент нагрузки 4974", exact=True)).to_be_visible()
-        self.assertEqual(Counter(self.catalogs(calls)), Counter({"/api/admin/clients/": 1, "/api/admin/admins/": 1}))
+        self.assertEqual(Counter(self.catalogs(calls)), Counter({
+            "/api/admin/clients/": 1, "/api/admin/admins/": 1, "/api/admin/departments/": 1,
+        }))
 
     def test_recommendation_default_reset_and_saved_false(self):
         page = self.page()

@@ -80,7 +80,7 @@ def seed_workflow(uow, references, accounts, actor_ids):
     seed_profiles(uow, {
         "dispatcher": ("Диспетчер И3", {
             view, Permission.TICKET_ACCEPTED, Permission.TICKET_CANCELLED, Permission.TICKET_OPERATION,
-            Permission.TICKET_ASSIGN_EXECUTOR, Permission.ADMIN_VIEW,
+            Permission.TICKET_ASSIGN_EXECUTOR, Permission.ADMIN_VIEW, Permission.DEPARTMENT_VIEW,
         }, department),
         "worker": ("Исполнитель И3", {view, work}, department),
         "peer_worker": ("Сменщик И3", {view, work}, department),
@@ -107,6 +107,7 @@ def seed_workflow(uow, references, accounts, actor_ids):
         "retrospective": ("И3 Учёт длительности", True, False, "worker"),
         "retrospective_interval": ("И3 Учёт интервала", True, False, "worker"),
         "unknown_unchanged": ("И3 Неопределённый перенос", True, False, None),
+        "executor_labels": ("И3 Текущий и последний исполнитель", True, False, "worker"),
     }
     tickets = {}
     dispatcher = actor_ids["dispatcher"]

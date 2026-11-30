@@ -33,15 +33,22 @@ test("search matches the ID, subject, localized status and stable code", () => {
   assert.deepEqual(selectTickets(rows, { status: "created" }).map((row) => row.ticket_id), [1]);
 });
 
-test("queue search includes available client and executor names", () => {
+test("queue search includes available client, department and executor names", () => {
   const rows = [
     { ...sample(1, "created", null), client_id: 7 },
-    { ...sample(2, "accepted", null), current_executor_id: 12 },
+    { ...sample(2, "assigned", null), current_executor_id: 12, last_executor_id: 12 },
+    { ...sample(3, "deferred", null), department_id: 2, current_executor_id: 0, last_executor_id: 13 },
   ];
   const clients = new Map([[7, { name: "Учебная мастерская" }]]);
-  const executors = new Map([[12, { first_name: "Алёна", last_name: "Диспетчер" }]]);
+  const departments = new Map([[2, { name: "Поддержка" }]]);
+  const executors = new Map([
+    [12, { first_name: "Алёна", last_name: "Диспетчер" }],
+    [13, { first_name: "Смена" }],
+  ]);
   assert.deepEqual(selectTickets(rows, { search: "мастерская", clients }), [rows[0]]);
   assert.deepEqual(selectTickets(rows, { search: "алена диспетчер", executors }), [rows[1]]);
+  assert.deepEqual(selectTickets(rows, { search: "поддержка", departments }), [rows[2]]);
+  assert.deepEqual(selectTickets(rows, { search: "смена", executors }), [rows[2]]);
   assert.deepEqual(selectTickets(rows, { search: "мастерская" }), []);
 });
 

@@ -57,7 +57,9 @@ export function normalizeTicket(ticket) {
 
 const normalizedSearch = (value) => String(value ?? "").toLocaleLowerCase(locale).replaceAll("ё", "е");
 
-export function selectTickets(rows, { search = "", status = "", urgency = "", sort = "created-desc", clients, executors } = {}) {
+export function selectTickets(rows, {
+  search = "", status = "", urgency = "", sort = "created-desc", clients, departments, executors,
+} = {}) {
   const query = normalizedSearch(search.trim()).replace(/^№\s*(?=\d)/, "");
   const ascending = sort.endsWith("-asc");
   const direction = ascending ? 1 : -1;
@@ -65,9 +67,11 @@ export function selectTickets(rows, { search = "", status = "", urgency = "", so
     if (status && row.status !== status) return false;
     if (urgency && row.urgency !== urgency) return false;
     if (!query) return true;
-    return [row.ticket_id, row.text_of_ticket, row.description, row.status, statusLabel(row.status),
-      entityName(clients?.get(row.client_id)), entityName(executors?.get(row.current_executor_id))]
-      .some((value) => normalizedSearch(value).includes(query));
+    return [
+      row.ticket_id, row.text_of_ticket, row.description, row.status, statusLabel(row.status),
+      entityName(clients?.get(row.client_id)), entityName(departments?.get(row.department_id)),
+      entityName(executors?.get(row.current_executor_id)), entityName(executors?.get(row.last_executor_id)),
+    ].some((value) => normalizedSearch(value).includes(query));
   });
 
   return result.sort((a, b) => {

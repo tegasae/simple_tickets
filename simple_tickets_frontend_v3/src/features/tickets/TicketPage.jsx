@@ -112,7 +112,10 @@ export default function TicketPage({
   const adminIds = useMemo(() => {
     if (!ticket) return [];
     const records = history ? ticket.statuses : ticket.comments;
-    return [ticket.current_executor_id, ...records.flatMap((item) => [item.actor_id, item.executor_id])];
+    return [
+      ticket.current_executor_id, ticket.last_executor_id,
+      ...records.flatMap((item) => [item.actor_id, item.executor_id]),
+    ];
   }, [history, ticket]);
   const clients = useEntityNames("clients", clientIds);
   const users = useEntityNames("users", userIds, { clientId: ticket?.client_id });
@@ -186,7 +189,8 @@ export default function TicketPage({
             <Reference label="ticket.createdAt" value={formatDateTime(ticket.createdAt)} />
             <Reference label="ticket.planned" value={formatDateTime(ticket.planned_at)} />
             <Reference label="ticket.department" value={entityLabel(departments, ticket.department_id)} />
-            <Reference label="ticket.executor" value={entityLabel(administrators, ticket.current_executor_id)} />
+            <Reference label="ticket.currentExecutor" value={entityLabel(administrators, ticket.current_executor_id)} />
+            <Reference label="ticket.lastExecutor" value={entityLabel(administrators, ticket.last_executor_id)} />
             <Reference label="ticket.urgency" value={urgencyLabel(ticket.urgency)} />
             <LinkedReference ticketId={id} name="client" type="client" id={ticket.client_id} display={entityLabel(clients, ticket.client_id)}
               allowed={permissions.includes("client.view")} onRelation={onRelation} />

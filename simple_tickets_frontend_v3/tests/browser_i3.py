@@ -3,7 +3,9 @@
 import argparse
 import json
 from pathlib import Path
+import re
 import unittest
+from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -12,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ORIGIN = "http://127.0.0.1:5174"
 API = f"{ORIGIN}/api/admin"
 HOTLINE = "Взято в работу на горячей линии"
+EXECUTOR_FIELDS = ("Отдел", "Текущий исполнитель", "Последний назначенный исполнитель")
 ACCOUNTS = None
 
 
@@ -22,13 +25,15 @@ class BrowserI3(unittest.TestCase):
         cls.browser = playwright.chromium.launch(executable_path="/usr/bin/chromium", headless=True)
         cls.addClassCleanup(cls.browser.close)
 
-    def page_for(self, profile, scenario, *, timezone="UTC"):
+    def page_for(self, profile, scenario, *, timezone="UTC", requests=None):
         context = self.browser.new_context(viewport={"width": 1440, "height": 900}, timezone_id=timezone)
         self.addCleanup(context.close)
         errors = []
         self.addCleanup(lambda: self.assertEqual(errors, [], "Browser emitted uncaught JavaScript errors"))
         page = context.new_page()
         page.on("pageerror", lambda _: errors.append("uncaught page error"))
+        if requests is not None:
+            page.on("request", lambda request: requests.append(urlsplit(request.url).path))
         ticket = ACCOUNTS["workflow"]["tickets"][scenario]
         page.goto(f"{ORIGIN}/tickets/{ticket['id']}")
         page.get_by_label("Логин", exact=True).fill(ACCOUNTS[profile]["username"])
@@ -72,6 +77,68 @@ class BrowserI3(unittest.TestCase):
     @staticmethod
     def expect_status(page, status, label):
         expect(page.locator(f'.badge[data-status="{status}"]')).to_have_text(label)
+
+    @staticmethod
+    def assert_executor_card(page, values):
+        metadata = page.get_by_role("region", name="Связанные лица и реквизиты", exact=True)
+        for field, value in zip(EXECUTOR_FIELDS, values, strict=True):
+            definition = metadata.get_by_role("term").filter(has_text=re.compile(rf"^{re.escape(field)}$"))
+            expect(definition.locator("..").get_by_role("definition")).to_have_text(value)
+
+    @staticmethod
+    def assert_executor_row(page, ticket_id, values):
+        queue = page.get_by_role("table", name="Заявки", exact=True)
+        link = page.get_by_role("link", name=f"№ {ticket_id}", exact=True)
+        row = queue.get_by_role("row").filter(has=link)
+        for field, value in zip(EXECUTOR_FIELDS, values, strict=True):
+            header = queue.get_by_role("columnheader", name=field, exact=True)
+            expect(header).to_be_visible()
+            column = header.evaluate("cell => cell.cellIndex")
+            expect(row.get_by_role("cell").nth(column)).to_have_text(value)
+
+    def test_executor_columns_keep_last_assignment_after_deferral(self):
+        scenario = "executor_labels"
+        ticket_id = ACCOUNTS["workflow"]["tickets"][scenario]["id"]
+        peer_id = ACCOUNTS["workflow"]["actors"]["peer_worker"]
+        department = "Тестовый отдел"
+        worker = "Исполнитель И3"
+        peer = "Сменщик И3"
+        missing = "—"
+        calls = []
+        page, endpoint = self.page_for("dispatcher", scenario, requests=calls)
+        self.assert_executor_card(page, (department, worker, worker))
+        page.get_by_role("link", name="К списку заявок", exact=True).click()
+        self.assert_executor_row(page, ticket_id, (department, worker, worker))
+        page.get_by_role("table", name="Заявки").get_by_role("link", name=f"№ {ticket_id}", exact=True).click()
+
+        assign = self.form(page, "Назначить исполнителя")
+        assign.get_by_role("combobox", name="Исполнитель", exact=True).select_option(str(peer_id))
+        changed = self.confirm(page, assign, endpoint + "/executor")
+        self.assertEqual((changed["current_executor_id"], changed["last_executor_id"]), (peer_id, peer_id))
+        self.assert_executor_card(page, (department, peer, peer))
+
+        defer = self.form(page, "Отложить заявку")
+        defer.get_by_role("textbox", name="Причина", exact=True).fill("Синтетическая проверка последнего назначения")
+        changed = self.confirm(page, defer, endpoint + "/defer")
+        self.assertEqual((changed["current_executor_id"], changed["last_executor_id"]), (0, peer_id))
+        self.assert_executor_card(page, (department, missing, peer))
+        page.get_by_role("link", name="К списку заявок", exact=True).click()
+        self.assert_executor_row(page, ticket_id, (department, missing, peer))
+        self.assert_executor_row(page, 1, (missing, missing, missing))
+        page.get_by_role("table", name="Заявки").get_by_role("link", name="№ 1", exact=True).click()
+        self.assert_executor_card(page, (missing, missing, missing))
+        self.assertTrue(set(calls).isdisjoint({"/api/admin/departments/0", "/api/admin/admins/0"}))
+
+        restricted_calls = []
+        restricted, _ = self.page_for("reader", scenario, requests=restricted_calls)
+        unavailable = tuple(f"№ {identifier} · нет доступа к сведениям"
+                            for identifier in (changed["department_id"], peer_id))
+        values = (unavailable[0], missing, unavailable[1])
+        self.assert_executor_card(restricted, values)
+        restricted.get_by_role("link", name="К списку заявок", exact=True).click()
+        self.assert_executor_row(restricted, ticket_id, values)
+        self.assertFalse(any(path.startswith(("/api/admin/departments", "/api/admin/admins")) and
+                             path != "/api/admin/admins/permissions" for path in restricted_calls))
 
     def test_assigned_worker_finishes_and_reviewer_completes(self):
         dispatcher, endpoint = self.page_for("dispatcher", "lifecycle")
