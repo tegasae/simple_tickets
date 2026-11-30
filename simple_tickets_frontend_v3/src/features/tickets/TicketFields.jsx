@@ -1,6 +1,9 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { useEntityCatalog } from "../../app/EntityReads.jsx";
+import { entityIds, entityOptionLabels } from "../../shared/entityNames.js";
 import { locale, renderMessage, t } from "../../shared/i18n/messages.js";
 import { urgencyLabel } from "./model.js";
+import { canRecommendHotline, newTicketRecommendation } from "./workspaceState.js";
 import "./fields.css";
 
 const MAX_TEXT_LENGTH = 4000;
@@ -8,44 +11,15 @@ const MAX_COMMENT_LENGTH = 1000;
 const urgencies = ["normal", "urgent", "maintenance"];
 const emptyFieldErrors = Object.freeze({});
 
-function useCatalog(api, resource, allowed, clientId = 0) {
-  const [attempt, setAttempt] = useState(0);
-  const [result, setResult] = useState(null);
-  const available = typeof api?.[resource] === "function";
+function useCatalog(resource, allowed, clientId = 0) {
   const needsClient = resource === "users" && !clientId;
-  const enabled = allowed && available && !needsClient;
-
-  useEffect(() => {
-    if (!enabled) return undefined;
-    const controller = new AbortController();
-    const { signal } = controller;
-    async function read() {
-      try {
-        const rows = resource === "users"
-          ? await api.users(clientId, { signal })
-          : await api[resource]({ signal });
-        if (!signal.aborted) setResult({ api, attempt, clientId, phase: "ready", rows });
-      } catch (error) {
-        if (!signal.aborted) {
-          setResult({
-            api, attempt, clientId, phase: error?.status === 403 ? "forbidden" : "error", rows: [],
-          });
-        }
-      }
-    }
-    read();
-    return () => controller.abort();
-  }, [api, resource, enabled, clientId, attempt]);
-
+  const result = useEntityCatalog(resource, allowed && !needsClient, clientId);
   if (!allowed) return { phase: "forbidden", rows: [] };
   if (needsClient) return { phase: "needsClient", rows: [] };
-  if (!available) return { phase: "unavailable", rows: [] };
-
   return {
-    ...(result?.api === api && result.attempt === attempt && result.clientId === clientId
-      ? result
-      : { phase: "loading", rows: [] }),
-    retry: () => setAttempt((value) => value + 1),
+    phase: result.error?.status === 403 ? "forbidden" : result.phase,
+    rows: result.data ? [...result.data.values()] : [],
+    retry: result.reload,
   };
 }
 
@@ -207,11 +181,10 @@ function catalogHint(catalog, extra) {
   }
 }
 
-function option(row, id, name) {
-  const label = name
-    ? t("ticketForm.optionIdentity", { name, id })
-    : t("common.identifier", { id });
-  return { id, label, enabled: row.enabled === true };
+function catalogOptions(resource, rows) {
+  const key = entityIds[resource];
+  const labels = entityOptionLabels(rows, key);
+  return rows.map((row) => ({ id: row[key], label: labels.get(row[key]), enabled: row.enabled }));
 }
 
 function localDate(value) {
@@ -237,26 +210,22 @@ export default function TicketFields({
   submitLabel,
   error = "",
   fieldErrors = emptyFieldErrors,
-  referencesApi,
   permissions = [],
 }) {
   const creating = mode === "create";
   const canOperate = creating || permissions.includes("ticket.operation");
-  const canRecommend = permissions.includes("ticket.set_remote_recommendation");
+  const canRecommend = canRecommendHotline(permissions);
   const form = useRef(null);
   const recommendationErrorId = useId();
   const [validation, setValidation] = useState(emptyFieldErrors);
   const [referenceNotice, setReferenceNotice] = useState("");
   const fieldsLocked = busy || locked;
-  const clients = useCatalog(referencesApi, "clients", creating && permissions.includes("client.view"));
-  const users = useCatalog(referencesApi, "users", canOperate && permissions.includes("user.view"), values.client_id);
-  const departments = useCatalog(
-    referencesApi, "departments", canOperate && permissions.includes("department.view"),
-  );
-  const clientOptions = clients.rows.map((row) => option(row, row.client_id, row.name));
-  const userOptions = users.rows.filter((row) => row.client_id === values.client_id).map((row) =>
-    option(row, row.employee_id, [row.first_name, row.last_name].filter(Boolean).join(" ")));
-  const departmentOptions = departments.rows.map((row) => option(row, row.department_id, row.name));
+  const clients = useCatalog("clients", creating && permissions.includes("client.view"));
+  const users = useCatalog("users", canOperate && permissions.includes("user.view"), values.client_id);
+  const departments = useCatalog("departments", canOperate && permissions.includes("department.view"));
+  const clientOptions = catalogOptions("clients", clients.rows);
+  const userOptions = catalogOptions("users", users.rows);
+  const departmentOptions = catalogOptions("departments", departments.rows);
   const requiredContact = !creating && values.user_id > 0;
   const issues = Object.fromEntries(Object.entries({ ...fieldErrors, ...validation })
     .map(([name, problem]) => [name, renderMessage(problem)]));
@@ -349,6 +318,19 @@ export default function TicketFields({
         {error || t("ticketForm.fieldErrors")}
       </p>}
       <div className="ticket-fields-grid">
+        {canRecommend && <div className="ticket-form-field ticket-form-wide">
+          <label className="ticket-form-checkbox">
+            <input name="remote_work_recommended" type="checkbox"
+              checked={creating ? newTicketRecommendation(values.remote_work_recommended, canRecommend) : values.remote_work_recommended === true}
+              disabled={fieldsLocked} aria-invalid={issues.remote_work_recommended ? true : undefined}
+              aria-describedby={issues.remote_work_recommended ? recommendationErrorId : undefined}
+              onChange={(event) => update("remote_work_recommended", event.target.checked)} />
+            <span>{t("ticket.remoteRecommended")}</span>
+          </label>
+          {issues.remote_work_recommended && <p className="field-error" id={recommendationErrorId}>
+            {issues.remote_work_recommended}
+          </p>}
+        </div>}
         {creating && catalogField("client_id", t("ticket.client"), clients, clientOptions, { required: true })}
         {creating && textField("text_of_ticket", t("ticketForm.subject"), 2, true)}
         {creating && catalogField("user_id", t("ticket.requester"), users, userOptions)}
@@ -374,18 +356,6 @@ export default function TicketFields({
               update("planned_at", Number.isFinite(parsed) ? new Date(parsed).toISOString() : null);
             }} />}
         </Field>}
-        {canRecommend && <div className="ticket-form-field ticket-form-wide">
-          <label className="ticket-form-checkbox">
-            <input name="remote_work_recommended" type="checkbox" checked={Boolean(values.remote_work_recommended)}
-              disabled={fieldsLocked} aria-invalid={issues.remote_work_recommended ? true : undefined}
-              aria-describedby={issues.remote_work_recommended ? recommendationErrorId : undefined}
-              onChange={(event) => update("remote_work_recommended", event.target.checked)} />
-            <span>{t("ticket.remoteRecommended")}</span>
-          </label>
-          {issues.remote_work_recommended && <p className="field-error" id={recommendationErrorId}>
-            {issues.remote_work_recommended}
-          </p>}
-        </div>}
         {creating && textField("comment", t("ticketForm.comment"), 3)}
       </div>
       <p className="visually-hidden" role="status" aria-atomic="true">{referenceNotice && t(referenceNotice)}</p>

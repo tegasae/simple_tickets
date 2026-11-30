@@ -1,6 +1,8 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useEntityNames } from "../../app/EntityReads.jsx";
 import { ErrorPanel, RouteLink, StatePanel } from "../../app/layout.jsx";
 import { relatedPath } from "../../app/routes.js";
+import { entityLabel } from "../../shared/entityNames.js";
 import { t } from "../../shared/i18n/messages.js";
 import { formatDateTime, normalizeTicket, statusLabel, urgencyLabel } from "./model.js";
 import { editableFields } from "./editing.js";
@@ -14,42 +16,49 @@ function Reference({ label, value }) {
   return <div><dt>{t(label)}</dt><dd>{value || t("common.missing")}</dd></div>;
 }
 
-function Timeline({ items, history }) {
+function Timeline({ items, history, actorName, administrators, requesterId }) {
   if (!items.length) return <p className="muted">{t(history ? "ticket.noHistory" : "ticket.noComments")}</p>;
   return (
     <ol className="timeline">
-      {items.map((item, index) => (
-        <li key={item.id ?? index}>
+      {items.map((item, index) => {
+        const actorId = item.actor_id || (history && index === 0 && item.status === "created_from_ticket_user" ? requesterId : 0);
+        return <li key={item.id ?? index}>
           <div>
-            <strong>{history ? statusLabel(item.status) : t("ticket.author", { id: item.actor_id || t("common.missing") })}</strong>
+            <strong>{history ? statusLabel(item.status) : actorName(actorId)}</strong>
             <span>{formatDateTime(item.date_created)}</span>
           </div>
+          {history && actorId > 0 && <p className="muted">{actorName(actorId)}</p>}
+          {history && item.executor_id > 0 && item.executor_id !== actorId && <p className="muted">
+            {t("ticket.timelineExecutor", { name: entityLabel(administrators, item.executor_id) })}
+          </p>}
           {item.comment && <p>{item.comment}</p>}
-        </li>
-      ))}
+        </li>;
+      })}
     </ol>
   );
 }
 
-function LinkedReference({ ticketId, name, type, value, allowed, onRelation }) {
+function LinkedReference({ ticketId, name, type, id, display, allowed, onRelation }) {
   const linkId = `relation-${name}`;
-  if (!value || !allowed) return <Reference label={`ticket.${name}`} value={value} />;
-  const href = relatedPath(ticketId, type, value);
+  if (!id || !allowed) return <Reference label={`ticket.${name}`} value={display} />;
+  const href = relatedPath(ticketId, type, id);
   return <div><dt>{t(`ticket.${name}`)}</dt><dd>
     <RouteLink href={href} onFollow={() => onRelation(href, linkId)} id={linkId}>
-      {t(`relation.${name}`, { id: value })}
+      {display}
     </RouteLink>
   </dd></div>;
 }
 
-function prettyValue(field, value) {
+function prettyValue(field, value, users, departments) {
+  if (field === "contact_user_id") return entityLabel(users, value);
+  if (field === "department_id") return entityLabel(departments, value);
   if (field === "planned_at") return formatDateTime(value);
   if (field === "urgency") return urgencyLabel(value);
   if (typeof value === "boolean") return t(value ? "work.yes" : "work.no");
   return value || t("common.missing");
 }
 
-function EditStatus({ id, record, work }) {
+function EditStatus({ id, record, work, users, departments }) {
   const outcome = record.outcome;
   const status = outcome?.status;
   const conflicts = outcome?.conflicts ?? [];
@@ -73,8 +82,8 @@ function EditStatus({ id, record, work }) {
         <ul className="conflict-values">
           {conflicts.map((field) => <li key={field}>
             <strong>{t(fieldLabels[field])}</strong>
-            <span>{t("work.serverValue", { value: prettyValue(field, current[field]) })}</span>
-            <span>{t("work.draftValue", { value: prettyValue(field, record.changes[field]) })}</span>
+            <span>{t("work.serverValue", { value: prettyValue(field, current[field], users, departments) })}</span>
+            <span>{t("work.draftValue", { value: prettyValue(field, record.changes[field], users, departments) })}</span>
           </li>)}
         </ul>
         {outcome.ticket && <button type="button" className="btn" disabled={record.busy}
@@ -85,10 +94,30 @@ function EditStatus({ id, record, work }) {
 }
 
 export default function TicketPage({
-  id, result, backHref, onBack, record, work, permissions, referencesApi, workflowApi, actorId, onRelation,
+  id, result, backHref, onBack, record, work, permissions, actorId, onRelation,
   focusLink, onFocusRestored, onDeleted,
 }) {
   const history = record.history;
+  const ticket = useMemo(() => result.phase === "ready" ? normalizeTicket(result.data) : null, [result.phase, result.data]);
+  const outcomeTicket = record.outcome?.ticket;
+  const contactDraft = record.changes.contact_user_id;
+  const departmentDraft = record.changes.department_id;
+  const clientIds = useMemo(() => [ticket?.client_id], [ticket?.client_id]);
+  const userIds = useMemo(() => [
+    ticket?.user_id, ticket?.contact_user_id, outcomeTicket?.contact_user_id, contactDraft,
+  ], [ticket?.user_id, ticket?.contact_user_id, outcomeTicket?.contact_user_id, contactDraft]);
+  const departmentIds = useMemo(() => [
+    ticket?.department_id, outcomeTicket?.department_id, departmentDraft,
+  ], [ticket?.department_id, outcomeTicket?.department_id, departmentDraft]);
+  const adminIds = useMemo(() => {
+    if (!ticket) return [];
+    const records = history ? ticket.statuses : ticket.comments;
+    return [ticket.current_executor_id, ...records.flatMap((item) => [item.actor_id, item.executor_id])];
+  }, [history, ticket]);
+  const clients = useEntityNames("clients", clientIds);
+  const users = useEntityNames("users", userIds, { clientId: ticket?.client_id });
+  const departments = useEntityNames("departments", departmentIds);
+  const administrators = useEntityNames("admins", adminIds);
   const heading = useRef(null);
   const editPanel = useRef(null);
   const moveEditFocus = useRef(false);
@@ -125,12 +154,15 @@ export default function TicketPage({
     return <ErrorPanel error={result.error} retry={result.reload} back={back} />;
   }
 
-  const ticket = normalizeTicket(result.data);
   const canEdit = allowedFields(ticket.status, permissions).length > 0;
   const canComment = canPostComment(ticket.status, permissions, ticket.is_closed);
   const canResolveComment = record.commentUncertain && permissions.includes("ticket.operation");
   const editsBlocked = record.outcome?.status === "unconfirmed" || record.outcome?.status === "conflict"
     || record.outcome?.conflicts?.length > 0;
+  function actorName(actorId) {
+    if (users.data?.has(actorId) || userIds.includes(actorId)) return entityLabel(users, actorId);
+    return entityLabel(administrators, actorId);
+  }
   return (
     <article className="ticket-detail">
       {back}
@@ -153,19 +185,19 @@ export default function TicketPage({
           <dl className="metadata">
             <Reference label="ticket.createdAt" value={formatDateTime(ticket.createdAt)} />
             <Reference label="ticket.planned" value={formatDateTime(ticket.planned_at)} />
-            <Reference label="ticket.department" value={ticket.department_id} />
-            <Reference label="ticket.executor" value={ticket.current_executor_id} />
+            <Reference label="ticket.department" value={entityLabel(departments, ticket.department_id)} />
+            <Reference label="ticket.executor" value={entityLabel(administrators, ticket.current_executor_id)} />
             <Reference label="ticket.urgency" value={urgencyLabel(ticket.urgency)} />
-            <LinkedReference ticketId={id} name="client" type="client" value={ticket.client_id}
+            <LinkedReference ticketId={id} name="client" type="client" id={ticket.client_id} display={entityLabel(clients, ticket.client_id)}
               allowed={permissions.includes("client.view")} onRelation={onRelation} />
-            <LinkedReference ticketId={id} name="requester" type="user" value={ticket.user_id}
+            <LinkedReference ticketId={id} name="requester" type="user" id={ticket.user_id} display={entityLabel(users, ticket.user_id)}
               allowed={permissions.includes("user.view")} onRelation={onRelation} />
-            <LinkedReference ticketId={id} name="contact" type="user" value={ticket.contact_user_id}
+            <LinkedReference ticketId={id} name="contact" type="user" id={ticket.contact_user_id} display={entityLabel(users, ticket.contact_user_id)}
               allowed={permissions.includes("user.view")} onRelation={onRelation} />
           </dl>
         </section>
       </div>
-      <WorkflowPanel ticket={ticket} permissions={permissions} actorId={actorId} api={workflowApi}
+      <WorkflowPanel ticket={ticket} permissions={permissions} actorId={actorId}
         busy={record.busy} form={record.workflowForm} feedback={record.workflowFeedback}
         onRun={async (action, payload) => {
           if (await work.runWorkflow(ticket, action, payload)) onDeleted(id);
@@ -174,11 +206,11 @@ export default function TicketPage({
       {record.editing && (
         <section ref={editPanel} className="panel detail-panel ticket-edit-panel" tabIndex={-1} aria-labelledby="ticket-edit-heading">
           <h2 id="ticket-edit-heading">{t("ticketForm.edit")}</h2>
-          <EditStatus id={id} record={record} work={work} />
+          <EditStatus id={id} record={record} work={work} users={users} departments={departments} />
           {canEdit && (
             <TicketFields mode="edit" values={{ ...ticket, ...record.baseline, ...record.changes }}
               onChange={(field, value) => work.change(id, field, value)}
-              onSubmit={() => work.save(id)} referencesApi={referencesApi} permissions={permissions}
+              onSubmit={() => work.save(id)} permissions={permissions}
               busy={record.busy} locked={editsBlocked} hideSubmit={editsBlocked}
               error={record.editError && !editsBlocked ? writeError(record.editError) : ""}
               fieldErrors={fieldErrors(record.editError)} />
@@ -196,7 +228,8 @@ export default function TicketPage({
           </button>
         </div>
         <h2>{t(history ? "ticket.history" : "ticket.comments")}</h2>
-        <Timeline history={history} items={history ? ticket.statuses : ticket.comments} />
+        <Timeline history={history} items={history ? ticket.statuses : ticket.comments} actorName={actorName}
+          administrators={administrators} requesterId={ticket.user_id} />
         {!history && record.commentSent && <p role="status">{t("work.commentSent")}</p>}
         {!history && (canComment || canResolveComment) && <TicketCommentForm value={record.comment} onChange={(text) => work.setComment(id, text)}
           onSubmit={(text) => work.addComment(id, text)} busy={record.busy} locked={record.commentUncertain}

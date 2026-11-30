@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createReferencesApi } from "../api/resources/references.js";
 import { createDirectoryApi } from "../api/resources/directory.js";
+import { createEntityReads } from "../api/resources/entityReads.js";
 import { createTicketsApi } from "../api/resources/tickets.js";
 import { createWorkflowApi } from "../api/resources/workflow.js";
 import QueuePage from "../features/tickets/QueuePage.jsx";
@@ -19,7 +20,8 @@ import { allowedFields, canCreateTicket, canPostComment, hasEdits, hasNewDraft, 
 import { errorText, getMessageRevision, subscribeMessages, t } from "../shared/i18n/messages.js";
 import { ErrorPanel, RouteLink, Shell, StatePanel } from "./layout.jsx";
 import LoginPage from "./LoginPage.jsx";
-import { directoryPath, queuePath, readRoute, ticketPath } from "./routes.js";
+import { directoryPath, queuePath, readRoute, relatedPath, ticketPath } from "./routes.js";
+import { EntityReads } from "./EntityReads.jsx";
 import { useRemoteData } from "./useRemoteData.js";
 
 function currentRoute() {
@@ -47,7 +49,7 @@ function QueueResource({ api, route, permissions, actorId, ...props }) {
   return <QueuePage route={route} result={{ ...result, data }} {...props} />;
 }
 
-function TicketResource({ api, route, work, record, onBackRelated, ...props }) {
+function TicketResource({ api, route, work, record, onBackRelated, navigate, ...props }) {
   const { id } = route;
   const load = useCallback((signal) => api.get(id, { signal }), [api, id]);
   const result = useRemoteData(`${id}:${record.revision}`, load);
@@ -58,8 +60,8 @@ function TicketResource({ api, route, work, record, onBackRelated, ...props }) {
 
   if (route.page === "related") {
     if (result.phase === "ready") {
-      return <RelatedPage ticket={result.data} route={route} referencesApi={props.referencesApi}
-        permissions={props.permissions} onBack={onBackRelated} />;
+      return <RelatedPage ticket={result.data} route={route}
+        permissions={props.permissions} onBack={onBackRelated} navigate={navigate} />;
     }
     const back = <RouteLink href={ticketPath(id)} onFollow={onBackRelated} className="back-link">
       {t("relation.back", { id })}
@@ -78,6 +80,7 @@ function Workspace({ session, snapshot, route, navigate, appearance }) {
   const [criteria, setCriteria] = useState(initialCriteria);
   const [returnFocus, setReturnFocus] = useState(null);
   const [queueRevision, setQueueRevision] = useState(0);
+  const [directoryRevision, setDirectoryRevision] = useState(0);
   const queueLocation = useRef(null);
   const relationOrigin = useRef(null);
   const previousRoute = useRef(null);
@@ -88,22 +91,34 @@ function Workspace({ session, snapshot, route, navigate, appearance }) {
   const [removedTicket, setRemovedTicket] = useState(null);
   const [directoryDrafts, setDirectoryDrafts] = useState({});
   const { permissions, actorId, checkingPermissions } = snapshot;
+  const entityReads = useMemo(() => createEntityReads(referencesApi, directoryApi, () => {
+    const current = session.getSnapshot();
+    return current.phase === "authenticated" && !current.checkingPermissions ? current.permissions : [];
+  }), [referencesApi, directoryApi, session, checkingPermissions, directoryRevision]);
+  useLayoutEffect(() => () => entityReads.dispose(), [entityReads]);
+  useLayoutEffect(() => { entityReads.discardRestricted(); }, [entityReads, permissions]);
+  const entityContext = useMemo(() => ({ api: entityReads, permissions }), [entityReads, permissions]);
   const canView = permissions.includes("ticket.view");
   const canHotline = permissions.includes("ticket.at_work_remote");
   const canCreate = canCreateTicket(permissions);
   const onChanged = useCallback(() => setQueueRevision((value) => value + 1), []);
   const work = useTicketWork(api, session, canView, permissions, onChanged, { workflowApi, actorId });
   const creation = useNewTicket(api, session, canCreate, onChanged);
-  const mutations = useDirectoryMutations(directoryApi, session, onChanged);
+  const onDirectoryChanged = useCallback(() => {
+    setDirectoryRevision((value) => value + 1);
+    onChanged();
+  }, [onChanged]);
+  const mutations = useDirectoryMutations(directoryApi, session, onDirectoryChanged);
   const directories = useMemo(() => directoryNavigation(permissions), [permissions]);
   const home = canView ? queuePath() : canCreate ? "/tickets/new" : directories[0]?.href ?? queuePath();
   const roleHome = directories.find(({ resource }) => resource === "adminRoles" || resource === "userRoles")?.href;
   const directoryRoute = route.page === "directory" ? route : route.page === "roleIndex" && roleHome ? readRoute(roleHome) : null;
   useEffect(() => {
     setDirectoryDrafts((previous) => {
-      const kept = Object.entries(previous).filter(([, { resource, id }]) => id
-        ? canDirectory(resource, "read", permissions) && canDirectory(resource, "update", permissions)
-        : canDirectory(resource, "create", permissions));
+      const kept = Object.entries(previous).filter(([, { resource, id, clientId }]) =>
+        (!clientId || canDirectory("clients", "read", permissions)) && (id
+          ? canDirectory(resource, "read", permissions) && canDirectory(resource, "update", permissions)
+          : canDirectory(resource, "create", permissions)));
       return kept.length === Object.keys(previous).length ? previous : Object.fromEntries(kept);
     });
   }, [permissions]);
@@ -129,7 +144,7 @@ function Workspace({ session, snapshot, route, navigate, appearance }) {
     }
   }, [route, navigate, canCreate, canView, directories.length, home, checkingPermissions]);
 
-  const titleKey = directoryRoute ? DIRECTORIES[directoryRoute.resource].labelKey
+  const titleKey = directoryRoute?.clientId ? "directory.clientEmployees" : directoryRoute ? DIRECTORIES[directoryRoute.resource].labelKey
     : route.page === "newTicket" ? "work.newTicket" : ticket ? "ticket.title" : "queue.title";
   const title = `${t(titleKey)} · ${t("app.name")}`;
   useEffect(() => { document.title = title; }, [title]);
@@ -252,11 +267,24 @@ function Workspace({ session, snapshot, route, navigate, appearance }) {
       <button type="button" className="btn" disabled={refreshingPermissions} onClick={retryPermissions}>{t("common.retry")}</button>
     </StatePanel> : <StatePanel title={t("directory.recheckingPermissions")} loading />;
   } else if (directoryRoute) {
-    const { resource, id, mode } = directoryRoute;
-    const write = mutations.state(resource, id);
-    const key = `${resource}:${id ?? "new"}`;
+    const { resource, id, mode, clientId } = directoryRoute;
+    const write = mutations.state(resource, id, clientId);
+    const key = `${resource}:${id ?? "new"}${clientId ? `:${clientId}` : ""}`;
+    const contextClientId = clientId ?? (resource === "clients" ? id : undefined);
+    const returnPath = window.history.state?.clientEmployeesReturn;
+    const origin = canView && typeof returnPath === "string" ? readRoute(returnPath) : null;
+    const returnTo = origin?.page === "related" && origin.type === "client" && origin.relatedId === contextClientId
+      ? { href: relatedPath(origin.id, "client", origin.relatedId), ticketId: origin.id } : null;
+    const navigateInDirectory = (href, options) => {
+      if (href === window.location.pathname + window.location.search && !options?.state) return;
+      const next = returnTo ? readRoute(href) : null;
+      if (next?.page === "directory" && (next.clientId === contextClientId ||
+          (next.resource === "clients" && next.id === contextClientId))) {
+        navigate(href, { ...options, state: { ...options?.state, clientEmployeesReturn: returnTo.href } });
+      } else navigate(href, options);
+    };
     const storeDraft = (draft) => setDirectoryDrafts((previous) => {
-      if (draft) return { ...previous, [key]: { ...draft, resource, id } };
+      if (draft) return { ...previous, [key]: { ...draft, resource, id, clientId } };
       if (!Object.hasOwn(previous, key)) return previous;
       const next = { ...previous };
       delete next[key];
@@ -269,27 +297,34 @@ function Workspace({ session, snapshot, route, navigate, appearance }) {
     };
     const canReadDirectory = canDirectory(resource, "read", permissions);
     const check = async () => {
-      const result = await mutations.check(resource, id);
+      const result = await mutations.check(resource, id, clientId);
       if (result?.status === "success") storeDraft(null);
       if (previousRoute.current !== route || result?.status !== "success") return;
-      if (result.removed) navigate(directoryPath(resource), { replace: true });
-      else if (mode === "edit") navigate(directoryPath(resource, "detail", id), { replace: true });
+      if (result.removed) navigateInDirectory(directoryPath(resource, "list", undefined, clientId), {
+        replace: true, state: clientId ? { clientEmployeeDeleted: true } : null,
+      });
+      else if (mode === "edit") navigateInDirectory(directoryPath(resource, "detail", id, clientId), { replace: true });
     };
     const replayCreate = async () => {
-      const result = await mutations.replayCreate(resource);
+      const result = await mutations.replayCreate(resource, clientId);
       if (result?.status === "success") storeDraft(null);
       return result;
     };
-    content = <DirectoryPage route={directoryRoute} api={directoryApi} permissions={permissions} navigate={navigate}
+    const listFeedback = clientId && mode === "list" && window.history.state?.clientEmployeeDeleted === true
+      ? { key: "directory.employeeRemoved" } : null;
+    const createdEmployee = Boolean(clientId && mode === "detail" && window.history.state?.clientEmployeeCreated === true);
+    content = <DirectoryPage route={directoryRoute} api={directoryApi} permissions={permissions} navigate={navigateInDirectory}
+      returnTo={returnTo} listFeedback={listFeedback} createdEmployee={createdEmployee}
       onSave={save} savedDraft={directoryDrafts[key]} onDraftChange={storeDraft} mutating={write.busy} writeFeedback={write.feedback}
-      onCheckWrite={canReadDirectory ? check : undefined}
+      onCheckWrite={canReadDirectory && !(clientId && mode === "create") ? check : undefined}
       onClearConflict={() => mutations.clearConflict(resource, id)}
       onReplayCreate={mode === "create" && write.canReplay ? replayCreate : undefined}
-      renderActions={(props) => <DirectoryActions {...props} api={directoryApi} mutations={mutations} actorId={actorId} navigate={navigate} />} />;
+      renderActions={(props) => <DirectoryActions {...props} mutations={mutations} actorId={actorId}
+        navigate={navigateInDirectory} />} />;
   } else if (route.page === "roleIndex") {
     content = <StatePanel title={t("error.forbidden")} description={t("directory.noRead")} error page />;
   } else if (route.page === "newTicket" && canCreate) {
-    content = <NewTicketPage creation={creation} permissions={permissions} referencesApi={referencesApi}
+    content = <NewTicketPage creation={creation} permissions={permissions}
       canView={canView} openTicket={openTicket} />;
   } else if (route.page === "newTicket") {
     content = <StatePanel title={t("error.forbidden")} description={t("work.writeForbidden")} error page>
@@ -305,7 +340,7 @@ function Workspace({ session, snapshot, route, navigate, appearance }) {
     </StatePanel>;
   } else if (ticket) {
     content = <TicketResource key={ticket} api={api} route={route} work={work} record={work.record(ticket)}
-      referencesApi={referencesApi} workflowApi={workflowApi} permissions={permissions} actorId={actorId}
+      navigate={navigate} permissions={permissions} actorId={actorId}
       backHref={queueHref} onBack={goBack}
       onBackRelated={goBackRelated} onRelation={openRelation} focusLink={relationFocus}
       onFocusRestored={linkFocusRestored} onDeleted={deleteTicket} />;
@@ -325,11 +360,12 @@ function Workspace({ session, snapshot, route, navigate, appearance }) {
   }
 
   return <Shell canView={canView && !checkingPermissions} canCreate={canCreate && !checkingPermissions}
-    directoryLinks={checkingPermissions ? [] : directories} activeDirectory={directoryRoute?.resource} queueHref={queueHref} navigate={navigate}
+    directoryLinks={checkingPermissions ? [] : directories} activeDirectory={directoryRoute?.clientId ? "clients" : directoryRoute?.resource}
+    queueHref={queueHref} navigate={navigate}
     appearance={appearance} storageAvailable={snapshot.storageAvailable} onLogout={() => session.logout()}>
     {canView && !checkingPermissions && <WorkTabs ids={work.openIds} activeId={ticket} record={work.record} navigate={navigate} requestClose={requestClose} />}
     {canView && !checkingPermissions && route.page === "queue" && removedTicket && <p role="status">{t("workflow.ticketRemoved", { id: removedTicket })}</p>}
-    {content}
+    <EntityReads.Provider value={entityContext}>{content}</EntityReads.Provider>
     {canView && !checkingPermissions && closingId && <CloseDraftDialog id={closingId} busy={closingRecord.busy} canSave={canSaveClosing}
       pendingWorkflow={closingRecord.workflowPending?.action}
       onSaveClose={saveAndClose} onDiscard={() => closeTab(closingId)} onContinue={() => setClosingId(null)} />}
