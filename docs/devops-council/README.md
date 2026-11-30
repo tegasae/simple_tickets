@@ -18,7 +18,7 @@
 
 Начните с ограниченного интернет-доступа, только нужные registry/package hosts по результатам исследования. Не вводите SSH ключи в чат или обычные переменные среды. Cloud secrets предназначены для setup, а не для передачи в agent phase. Проверка Docker CLI не равна проверке доступности daemon. Не запускайте deployment в setup или maintenance скриптах. Не открывайте сервер в интернет исключительно ради агента.
 
-Предпочтительный путь: отдельный build/test в CI, ручной запуск deploy конкретного релиза на согласованном runner с доступом к серверу. Если `workflow_dispatch` требует другую ветку, не используйте его. Выберите CI, работающий только из test-deploy, либо ручной скрипт. Проверяйте происхождение релиза из test-deploy. GitHub environment secrets и runner настраивает владелец. Если прямой SSH или CI недоступен, получите точные команды от Codex и выполните вручную.
+Принята архитектура: public simple_tickets/test-deploy — GitHub-hosted CI (push test-deploy), два проверенных образа в GHCR по digest; private devops-infrastructure/main — ручная диагностика и CD на выделенном self-hosted runner. Диагностика обоих серверов уже успешно выполнялась через Actions. Прямой SSH из Cloud не нужен. Никогда не публикуйте приватные адреса/журналы, не выдавайте public CI полномочий запуска CD. Передавайте release manifest с SHA, run ID и digests; проверяйте происхождение образов. Для приватного репозитория нужен отдельный проверенный доступ Codex или ручной handoff. STOP A и STOP B обязательны.
 
 ## Документация
 
@@ -27,4 +27,4 @@
 - https://developers.openai.com/codex/cloud/environments
 - https://developers.openai.com/codex/cloud/internet-access
 
-TOML-файлы проверены синтаксическим парсером Python. Комплект не был запущен в вашем Codex Cloud, репозиторий и сервер не изменялись. Образы, Compose и CI будут созданы самим консилиумом после утверждения плана.
+Комплект хранится в test-deploy. Поддержка ролей в Codex Cloud ещё не проверена. Образы, Compose и CI будут созданы после STOP A; deployment — только после STOP B.
