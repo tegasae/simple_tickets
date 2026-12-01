@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEntityCatalog, useEntityNames } from "../../app/EntityReads.jsx";
 import { RouteLink, StatePanel } from "../../app/layout.jsx";
-import { directoryPath } from "../../app/routes.js";
+import { clientEmployeesPath, directoryPath } from "../../app/routes.js";
 import { useRemoteData } from "../../app/useRemoteData.js";
+import { entityLabel, entityName, entityOptionLabels } from "../../shared/entityNames.js";
 import { errorText, locale, renderMessage, t } from "../../shared/i18n/messages.js";
 import { formatDateTime } from "../tickets/model.js";
 import { canDirectory, DIRECTORIES, directoryFormValues, directoryLabel } from "./directoryModel.js";
@@ -10,7 +12,7 @@ import "./directory.css";
 const PAGE_SIZE = 25;
 const noRows = [];
 const defaultFilter = { draft: "", query: "", state: "", reference: 0, page: 1, descending: false };
-const referenceResources = { client_id: "clients", department_id: "departments" };
+const referenceResources = { client_id: "clients", department_id: "departments", created_by_admin: "admins" };
 const referenceForResource = { users: "client_id", admins: "department_id" };
 const aboutFields = {
   clients: ["email", "phone", "address", "description", "enabled", "date_created", "created_by_admin"],
@@ -21,11 +23,11 @@ const aboutFields = {
   userRoles: ["description", "permissions", "is_system_role"],
 };
 
-function useResource(api, resource, enabled) {
+function useResource(api, resource, enabled, clientId) {
   const load = useCallback((signal) => enabled
-    ? api.list(resource, { signal })
-    : Promise.resolve(noRows), [api, resource, enabled]);
-  return useRemoteData(enabled ? resource : null, load);
+    ? api.list(resource, { signal, clientId })
+    : Promise.resolve(noRows), [api, resource, enabled, clientId]);
+  return useRemoteData(enabled ? `${resource}:${clientId ?? "all"}` : null, load);
 }
 
 function useHeading() {
@@ -34,12 +36,30 @@ function useHeading() {
   return heading;
 }
 
-function BackLink({ resource, navigate, mode = "list", id }) {
+function BackLink({ resource, navigate, mode = "list", id, clientId }) {
   return (
-    <RouteLink className="back-link" href={directoryPath(resource, mode, id)} navigate={navigate}>
-      {t(mode === "detail" ? "directory.backToRecord" : "directory.back")}
+    <RouteLink className="back-link" href={directoryPath(resource, mode, id, clientId)} navigate={navigate}>
+      {t(mode === "detail" ? "directory.backToRecord" : clientId ? "directory.backToEmployees" : "directory.back")}
     </RouteLink>
   );
+}
+
+function ClientSections({ client, employees = false, permissions, navigate, returnTo }) {
+  const showEmployees = employees || canDirectory("users", "read", permissions) ||
+    (client.enabled && canDirectory("users", "create", permissions));
+  if (!showEmployees && !returnTo) return null;
+  return <div className="directory-client-context">
+    {returnTo && <RouteLink className="back-link" href={returnTo.href} navigate={navigate}>
+      {t("directory.backToTicketClient", { id: returnTo.ticketId })}
+    </RouteLink>}
+    {employees && <p className="directory-client-name">{directoryLabel("clients", client)}</p>}
+    {showEmployees && <nav className="directory-client-nav" aria-label={t("directory.clientSections")}>
+      <RouteLink href={directoryPath("clients", "detail", client.client_id)} navigate={navigate}
+        aria-current={employees ? undefined : "page"}>{t("directory.clientOverview")}</RouteLink>
+      <RouteLink href={clientEmployeesPath(client.client_id)} navigate={navigate}
+        aria-current={employees ? "page" : undefined}>{t("directory.clientEmployees")}</RouteLink>
+    </nav>}
+  </div>;
 }
 
 function DirectoryReadError({ error, retry, back, page = false }) {
@@ -56,11 +76,7 @@ function DirectoryReadError({ error, retry, back, page = false }) {
   );
 }
 
-function referenceLabel(row, resource, field) {
-  return t("ticketForm.optionIdentity", { name: directoryLabel(resource, row), id: row[field] });
-}
-
-function valueText(field, row, references = noRows) {
+function valueText(field, row, references) {
   const value = row[field];
   if (field === "enabled") return t(value ? "directory.enabled" : "directory.disabled");
   if (field === "enabled_login") {
@@ -69,34 +85,34 @@ function valueText(field, row, references = noRows) {
   if (field === "is_system_role") return t(value ? "directory.yes" : "directory.no");
   if (field === "date_created") return formatDateTime(value);
   if (Array.isArray(value)) return value.length ? value.join(", ") : t("common.missing");
-  const resource = referenceResources[field];
-  if (resource && value > 0) {
-    const option = references.find((reference) => reference[field] === value);
-    return option ? directoryLabel(resource, option) : t("common.identifier", { id: value });
-  }
+  if (referenceResources[field]) return entityLabel(references ?? { phase: "idle" }, value);
   return value || t("common.missing");
 }
 
-function DirectoryList({ resource, api, permissions, navigate, filter, setFilter, returnFocus, setReturnFocus }) {
+function DirectoryList({ resource, api, permissions, navigate, filter, setFilter, returnFocus, setReturnFocus, client, listFeedback }) {
   const spec = DIRECTORIES[resource];
-  const canCreate = canDirectory(resource, "create", permissions);
-  const result = useResource(api, resource, true);
-  const filterField = referenceForResource[resource];
+  const clientId = client?.client_id;
+  const scope = directoryPath(resource, "list", undefined, clientId);
+  const canCreate = (!client || client.enabled) && canDirectory(resource, "create", permissions);
+  const canEdit = Boolean(client?.enabled && canDirectory(resource, "update", permissions));
+  const result = useResource(api, resource, true, clientId);
+  const filterField = client ? undefined : referenceForResource[resource];
   const refResource = referenceResources[filterField];
-  const references = useResource(api, refResource, Boolean(refResource && canDirectory(refResource, "read", permissions)));
-  const catalog = references.phase === "ready" ? references.data : noRows;
+  const references = useEntityCatalog(refResource, Boolean(refResource));
   const heading = useHeading();
   const searchField = useRef(null);
   const rows = result.phase === "ready" ? result.data : noRows;
   const refIds = filterField ? [...new Set(rows.map((row) => row[filterField]))].filter((value) => value > 0) : [];
   const hasStatus = spec.columns.includes("enabled");
-  const otherColumns = spec.columns.filter((column) => ![spec.idKey, "name", "first_name", "last_name"].includes(column));
+  const otherColumns = client ? ["email", "phone", "enabled"]
+    : spec.columns.filter((column) => ![spec.idKey, "name", "first_name", "last_name"].includes(column));
   const normalize = (value) => String(value ?? "").toLocaleLowerCase(locale).replaceAll("ё", "е");
   const query = normalize(filter.query);
   const filtered = rows.filter((row) => {
     if (filter.reference && row[filterField] !== filter.reference) return false;
     if (hasStatus && filter.state && row.enabled !== (filter.state === "enabled")) return false;
-    return !query || [directoryLabel(resource, row), row[spec.idKey], row.email, row.phone]
+    return !query || [directoryLabel(resource, row), row[spec.idKey], row.email, row.phone,
+      entityName(references.data?.get(row[filterField]))]
       .some((value) => normalize(value).includes(query));
   }).sort((left, right) => {
     const difference = directoryLabel(resource, left).localeCompare(directoryLabel(resource, right), locale);
@@ -109,7 +125,7 @@ function DirectoryList({ resource, api, permissions, navigate, filter, setFilter
   const range = filtered.length ? t("directory.range", { start: start + 1, end, total: filtered.length }) : "";
 
   useLayoutEffect(() => {
-    if (result.phase === "loading" || returnFocus?.resource !== resource) return;
+    if (result.phase === "loading" || returnFocus?.scope !== scope) return;
     const target = document.getElementById(`directory-row-${returnFocus.id}`);
     if (target) {
       window.scrollTo(0, returnFocus.scroll);
@@ -118,7 +134,7 @@ function DirectoryList({ resource, api, permissions, navigate, filter, setFilter
       heading.current?.focus();
     }
     setReturnFocus(null);
-  }, [result.phase, returnFocus, resource, heading, setReturnFocus]);
+  }, [result.phase, returnFocus, scope, heading, setReturnFocus]);
 
   function patch(patch) {
     setFilter({ ...filter, ...patch, page: patch.page ?? 1 });
@@ -134,17 +150,23 @@ function DirectoryList({ resource, api, permissions, navigate, filter, setFilter
     result.reload();
   }
 
+  function followRow(id, href) {
+    setReturnFocus({ scope, id, scroll: window.scrollY });
+    navigate(href);
+  }
+
   const bodyStatus = filtered.length
     ? range
-    : t(rows.length ? "directory.noResults" : "directory.empty");
+    : t(rows.length ? "directory.noResults" : client ? "directory.employeesEmpty" : "directory.empty");
   return (
     <section aria-labelledby="directory-heading">
       <header className="page-head directory-header">
-        <h1 id="directory-heading" ref={heading} tabIndex={-1}>{t(spec.labelKey)}</h1>
-        {canCreate && <RouteLink className="btn btn-primary" href={directoryPath(resource, "create")} navigate={navigate}>
-          {t(`directory.create.${resource}`)}
+        <h1 id="directory-heading" ref={heading} tabIndex={-1}>{t(client ? "directory.clientEmployees" : spec.labelKey)}</h1>
+        {canCreate && <RouteLink className="btn btn-primary" href={directoryPath(resource, "create", undefined, clientId)} navigate={navigate}>
+          {t(client ? "directory.addEmployee" : `directory.create.${resource}`)}
         </RouteLink>}
       </header>
+      {listFeedback && <p role="status" className="directory-feedback">{renderMessage(listFeedback)}</p>}
       <div className="panel">
         <p className="visually-hidden" role="status" aria-atomic="true">
           {result.phase === "ready" ? bodyStatus : ""}
@@ -173,7 +195,7 @@ function DirectoryList({ resource, api, permissions, navigate, filter, setFilter
               <select value={filter.reference || ""} onChange={(event) => patch({ reference: Number(event.target.value) })}>
                 <option value="">{t("directory.allReferences")}</option>
                 {[...new Set([...refIds, ...(filter.reference ? [filter.reference] : [])])].sort((a, b) => a - b).map((id) => (
-                  <option value={id} key={id}>{valueText(filterField, { [filterField]: id }, catalog)}</option>
+                  <option value={id} key={id}>{entityLabel(references, id)}</option>
                 ))}
               </select>
             </label>
@@ -194,32 +216,34 @@ function DirectoryList({ resource, api, permissions, navigate, filter, setFilter
               <table aria-labelledby="directory-heading">
                 <thead>
                   <tr>
-                    <th scope="col">{t("directory.column.number")}</th>
                     <th scope="col" aria-sort={filter.descending ? "descending" : "ascending"}>
                       <button type="button" className="sort-button" onClick={() => patch({ descending: !filter.descending })}>
-                        {t(spec.idKey === "employee_id" ? "directory.column.person" : "directory.column.name")}
+                        {t(client ? "directory.column.employeeName" : spec.idKey === "employee_id" ? "directory.column.person" : "directory.column.name")}
                         <span aria-hidden="true">{filter.descending ? "↓" : "↑"}</span>
                       </button>
                     </th>
                     {otherColumns.map((column) => <th scope="col" key={column}>{t(`directory.field.${column}`)}</th>)}
+                    {canEdit && <th scope="col">{t("directory.actionsTitle")}</th>}
+                    {!client && <th scope="col">{t("directory.column.number")}</th>}
                   </tr>
                 </thead>
                 <tbody>
                   {filtered.slice(start, end).map((row) => {
                     const id = row[spec.idKey];
-                    const href = directoryPath(resource, "detail", id);
+                    const href = directoryPath(resource, "detail", id, clientId);
+                    const editHref = canEdit && directoryPath(resource, "edit", id, clientId);
+                    const name = directoryLabel(resource, row);
                     return (
                       <tr key={id}>
-                        <td>{id}</td>
                         <td className="directory-row-title">
-                          <RouteLink id={`directory-row-${id}`} href={href} onFollow={() => {
-                            setReturnFocus({ resource, id, scroll: window.scrollY });
-                            navigate(href);
-                          }}>{directoryLabel(resource, row)}</RouteLink>
+                          <RouteLink id={`directory-row-${id}`} href={href} onFollow={() => followRow(id, href)}>{name}</RouteLink>
                         </td>
                         {otherColumns.map((column) => <td key={column}>{column === "permissions"
                           ? t("directory.permissionCount", { count: row.permissions.length })
-                          : valueText(column, row, catalog)}</td>)}
+                          : valueText(column, row, references)}</td>)}
+                        {canEdit && <td>{row.enabled && <RouteLink href={editHref} onFollow={() => followRow(id, editHref)}
+                          aria-label={t("directory.editEmployeeNamed", { name })}>{t("directory.edit")}</RouteLink>}</td>}
+                        {!client && <td>{id}</td>}
                       </tr>
                     );
                   })}
@@ -242,8 +266,8 @@ function DirectoryList({ resource, api, permissions, navigate, filter, setFilter
 
 function ReferenceSelect({ field, attributes, value, onChange, result }) {
   const select = useRef(null);
-  const resource = referenceResources[field.name];
-  const available = result.phase === "ready" ? result.data.filter((row) => row.enabled) : noRows;
+  const available = result.phase === "ready" ? [...result.data.values()].filter((row) => row.enabled) : noRows;
+  const labels = entityOptionLabels(available, field.name);
   const present = available.some((row) => row[field.name] === value);
   const locked = attributes.disabled || !available.length;
   const hint = result.phase === "loading" ? t("common.loading")
@@ -259,10 +283,10 @@ function ReferenceSelect({ field, attributes, value, onChange, result }) {
         onChange={(event) => { if (!locked) onChange(Number(event.target.value)); }}>
         <option value="">{t(field.required ? "directory.pleaseChoose" : "directory.noSelection")}</option>
         {value > 0 && !present && <option value={value} disabled>
-          {t("directory.unavailableChoice", { value: t("common.identifier", { id: value }) })}
+          {t("directory.unavailableChoice", { value: entityLabel(result, value) })}
         </option>}
         {available.map((row) => <option value={row[field.name]} key={row[field.name]}>
-          {referenceLabel(row, resource, field.name)}
+          {labels.get(row[field.name])}
         </option>)}
       </select>
       {hint && <p className="directory-hint" id={`${attributes.id}-choices`}>{hint}</p>}
@@ -355,14 +379,16 @@ const feedbackKeys = {
 
 function DirectoryEditor({
   route, api, permissions, navigate, record, onSave, mutating, writeFeedback, onCheckWrite,
-  onClearConflict, onReplayCreate, savedDraft, onDraftChange,
+  onClearConflict, onReplayCreate, savedDraft, onDraftChange, client,
 }) {
-  const { resource, id, mode } = route;
+  const { resource, id, mode, clientId } = route;
   const creating = mode === "create";
   const formMode = creating ? "create" : "update";
   const fields = DIRECTORIES[resource].fields[formMode];
   const canRead = canDirectory(resource, "read", permissions);
-  const [values, setValues] = useState(() => savedDraft?.values ?? directoryFormValues(resource, formMode, record));
+  const pinnedClient = creating ? client : null;
+  const initialValues = (base) => directoryFormValues(resource, formMode, pinnedClient ?? base);
+  const [values, setValues] = useState(() => savedDraft?.values ?? initialValues(record));
   const [baseline, setBaseline] = useState(savedDraft?.baseline ?? record);
   const [localFeedback, setLocalFeedback] = useState(null);
   const [issues, setIssues] = useState({});
@@ -373,19 +399,15 @@ function DirectoryEditor({
   const heading = useHeading();
   const formRef = useRef(null);
   const comparisonHeading = useRef(null);
-  const isAllowed = (resourceKey, type) =>
-    fields.some((field) => field.name === type) && canDirectory(resourceKey, "read", permissions);
-  const clientAccess = isAllowed("clients", "client_id");
-  const departmentAccess = isAllowed("departments", "department_id");
-  const clients = useResource(api, "clients", clientAccess);
-  const departments = useResource(api, "departments", departmentAccess);
+  const clients = useEntityCatalog("clients", !pinnedClient && fields.some(({ name }) => name === "client_id"));
+  const departments = useEntityCatalog("departments", fields.some(({ name }) => name === "department_id"));
   const loadPermissions = useCallback((signal) => fields.some((field) => field.type === "permissions")
     ? api.permissions(resource, { signal })
     : Promise.resolve(noRows), [api, fields, resource]);
   const availablePermissions = useRemoteData(resource, loadPermissions);
   const references = {
-    client_id: clientAccess ? clients : { phase: "forbidden" },
-    department_id: departmentAccess ? departments : { phase: "forbidden" },
+    client_id: clients,
+    department_id: departments,
     permissions: availablePermissions,
   };
   const feedback = localFeedback?.status === "success" ? localFeedback : writeFeedback ?? localFeedback;
@@ -395,7 +417,8 @@ function DirectoryEditor({
     : feedback?.fields ?? {};
   const errors = Object.fromEntries(Object.entries({ ...localErrors, ...issues })
     .map(([name, problem]) => [name, renderMessage(problem)]));
-  const title = t(creating ? `directory.create.${resource}` : "directory.editTitle");
+  const title = t(creating ? pinnedClient ? "directory.addEmployee" : `directory.create.${resource}`
+    : client ? "directory.editEmployee" : "directory.editTitle");
 
   useEffect(() => {
     alive.current = true;
@@ -423,12 +446,13 @@ function DirectoryEditor({
     for (const field of fields) {
       const name = field.name;
       const value = values[name];
+      if (pinnedClient && name === "client_id") continue;
       if (field.type === "permissions") {
         if (!Array.isArray(value) || !value.length) problems[name] = { key: "directory.requirePermission" };
       } else if (referenceResources[name]) {
         const choices = references[name];
         if ((field.required || value > 0)
-          && (choices?.phase !== "ready" || !choices.data.some((row) => row[name] === value && row.enabled))) {
+          && (choices?.phase !== "ready" || !choices.data.get(value)?.enabled)) {
           problems[name] = { key: "directory.requireChoice" };
         }
       } else if (field.required && !String(value ?? "").trim()) {
@@ -451,11 +475,16 @@ function DirectoryEditor({
       setLocalFeedback(result);
       if (result.status === "success") {
         const savedId = result.record?.[DIRECTORIES[resource].idKey] ?? id;
-        if (canRead && savedId) navigate(directoryPath(resource, "detail", savedId));
+        if (canRead && savedId) navigate(directoryPath(resource, "detail", savedId, clientId),
+          pinnedClient ? { state: { clientEmployeeCreated: true } } : undefined);
         else if (creating) {
-          setValues(directoryFormValues(resource, "create"));
+          setValues(initialValues());
+          const name = entityName(result.record);
           setLocalFeedback({
-            ...result, message: { key: savedId ? "directory.issuedId" : "directory.created", params: { id: savedId } },
+            ...result, message: pinnedClient
+              ? { key: "directory.employeeCreated", params: { name: directoryLabel(resource, result.record) } }
+              : { key: name && savedId ? "directory.issuedNamed" : savedId ? "directory.issuedId" : "directory.created",
+                  params: { id: savedId, name } },
           });
           heading.current?.focus();
         }
@@ -477,12 +506,12 @@ function DirectoryEditor({
     const problems = validate();
     setIssues(problems);
     if (Object.keys(problems).length) focusError(problems);
-    else void runSave(() => onSave({ resource, id, mode, values, baseline }));
+    else void runSave(() => onSave({ resource, id, mode, values, baseline, clientId }));
   }
 
   function updateDraft(next, base) {
     setValues(next);
-    const starting = directoryFormValues(resource, formMode, base);
+    const starting = initialValues(base);
     const changed = Object.keys(next).some((name) => JSON.stringify(next[name]) !== JSON.stringify(starting[name]));
     onDraftChange?.(changed ? { values: next, baseline: base } : null);
   }
@@ -494,7 +523,7 @@ function DirectoryEditor({
     setConflict({ phase: "loading" });
     heading.current?.focus();
     try {
-      const latest = await api.get(resource, id, { signal: controller.signal });
+      const latest = await api.get(resource, id, { signal: controller.signal, clientId });
       if (!controller.signal.aborted) setConflict({ phase: "ready", latest });
     } catch (error) {
       if (!controller.signal.aborted) setConflict({ phase: "error", error });
@@ -524,7 +553,8 @@ function DirectoryEditor({
 
   return (
     <section aria-labelledby="directory-edit-heading">
-      {canRead && <BackLink resource={resource} navigate={navigate} mode={creating ? "list" : "detail"} id={id} />}
+      {(canRead || clientId) && <BackLink resource={resource} navigate={navigate} mode={creating ? "list" : "detail"}
+        id={id} clientId={clientId} />}
       <header className="page-head"><h1 ref={heading} id="directory-edit-heading" tabIndex={-1}>{title}</h1></header>
       <div className="panel detail-panel">
         {feedback && <div className="directory-feedback">
@@ -573,12 +603,16 @@ function DirectoryEditor({
             {Object.values(errors).some(Boolean) ? t("directory.validation") : ""}
           </p>
           <div className="directory-form-grid">
-            {fields.map((field) => <EditorField key={field.name} field={field} value={values[field.name]}
+            {fields.map((field) => pinnedClient && field.name === "client_id" ? (
+              <div key={field.name} className="directory-field directory-pinned-field">
+                <strong>{t("directory.field.client_id")}</strong>
+                <p>{directoryLabel("clients", pinnedClient)}</p>
+              </div>
+            ) : <EditorField key={field.name} field={field} value={values[field.name]}
               onChange={(value) => {
                 updateDraft({ ...values, [field.name]: value }, baseline);
                 setIssues((previous) => ({ ...previous, [field.name]: "" }));
-              }}
-              references={references} error={errors[field.name]} locked={mutating || blocked} />)}
+              }} references={references} error={errors[field.name]} locked={mutating || blocked} />)}
           </div>
           <button type="submit" className="btn btn-primary directory-save" aria-disabled={mutating || blocked}>
             {t(mutating ? "directory.saving" : creating ? "directory.submitCreate" : "directory.submitEdit")}
@@ -589,95 +623,137 @@ function DirectoryEditor({
   );
 }
 
-function DirectoryDetail({ resource, id, record, reload, navigate, permissions, renderActions, readOnlyEdit }) {
+function DirectoryDetail({ resource, id, record, reload, navigate, permissions, renderActions,
+  readOnlyEdit, client, returnTo, createdEmployee }) {
   const heading = useHeading();
   const fields = aboutFields[resource].filter((field) => Object.hasOwn(record, field));
+  const clientId = client?.client_id;
+  const clientIds = useMemo(() => client ? noRows : [record.client_id], [client, record.client_id]);
+  const departmentIds = useMemo(() => [record.department_id], [record.department_id]);
+  const creatorIds = useMemo(() => [record.created_by_admin], [record.created_by_admin]);
+  const references = {
+    client_id: useEntityNames("clients", clientIds),
+    department_id: useEntityNames("departments", departmentIds),
+    created_by_admin: useEntityNames("admins", creatorIds),
+  };
+  const roles = useEntityNames(resource === "admins" ? "adminRoles" : "userRoles", record.roles ?? noRows);
+  const editable = !client || (client.enabled && record.enabled);
+  const label = directoryLabel(resource, record);
   return (
     <article>
-      <BackLink resource={resource} navigate={navigate} />
+      <BackLink resource={resource} navigate={navigate} clientId={clientId} />
       <header className="page-head directory-header">
-        <h1 ref={heading} tabIndex={-1}>{directoryLabel(resource, record)}</h1>
-        {canDirectory(resource, "update", permissions) && (
-          <RouteLink href={directoryPath(resource, "edit", id)} className="btn" navigate={navigate}>
+        <h1 ref={heading} tabIndex={-1}>{label}</h1>
+        {editable && canDirectory(resource, "update", permissions) && (
+          <RouteLink href={directoryPath(resource, "edit", id, clientId)} className="btn" navigate={navigate}>
             {t("directory.edit")}
           </RouteLink>
         )}
       </header>
-      {readOnlyEdit && <p className="directory-feedback" role="status">{t("directory.noWrite")}</p>}
+      {resource === "clients" && <ClientSections client={record} permissions={permissions} navigate={navigate} returnTo={returnTo} />}
+      {readOnlyEdit && <p className="directory-feedback" role="status">
+        {t(editable ? "directory.noWrite" : "directory.employeeEditInactive")}
+      </p>}
+      {createdEmployee && <p className="directory-feedback" role="status">{t("directory.employeeCreated", { name: label })}</p>}
       <section className="panel detail-panel directory-details" aria-labelledby="directory-about">
         <h2 id="directory-about">{t("directory.recordDetails")}</h2>
         <dl className="metadata">
           {fields.map((field) => {
             const reference = referenceResources[field];
             const value = record[field];
-            const canOpen = reference && value > 0 && canDirectory(reference, "read", permissions);
+            const related = references[field];
+            const canOpen = reference && related?.data?.has(value) && canDirectory(reference, "read", permissions);
+            const assignedRoles = field === "roles" && value.length > 0;
+            const display = assignedRoles
+              ? roles.phase === "loading" ? t("common.loading") : value.map((roleId) => entityLabel(roles, roleId)).join(", ")
+              : valueText(field, record, related);
             return (
               <div key={field}>
                 <dt>{t(`directory.field.${field}`)}</dt>
-                <dd>{canOpen
+                <dd>{field === "client_id" && client ? directoryLabel("clients", client) : canOpen
                   ? <RouteLink href={directoryPath(reference, "detail", value)} navigate={navigate}>
-                      {t("common.identifier", { id: value })}
+                      {display}
                     </RouteLink>
-                  : valueText(field, record)}</dd>
+                  : display}</dd>
               </div>
             );
           })}
         </dl>
       </section>
-      {renderActions?.({ resource, id, record, reload, permissions })}
+      {renderActions?.({ resource, id, record, reload, permissions, client })}
     </article>
   );
 }
 
 function DirectoryRecord(props) {
   const { api, route, navigate, writeFeedback, onCheckWrite, mutating } = props;
-  const { resource, id, mode } = route;
-  const load = useCallback((signal) => api.get(resource, id, { signal }), [api, resource, id]);
-  const result = useRemoteData(id, load);
-  const back = <BackLink resource={resource} navigate={navigate} />;
+  const { resource, id, mode, clientId } = route;
+  const load = useCallback((signal) => api.get(resource, id, { signal, clientId }), [api, resource, id, clientId]);
+  const result = useRemoteData(`${resource}:${clientId ?? "all"}:${id}`, load);
+  const back = <BackLink resource={resource} navigate={navigate} clientId={clientId} />;
   if (result.phase === "loading") return <>{back}<StatePanel title={t("common.loading")} loading /></>;
   if (result.phase === "error") return <DirectoryReadError error={result.error} retry={result.reload} page
     back={<>
       {back}
-      {result.error?.status === 404 && writeFeedback?.status === "unconfirmed" && onCheckWrite && (
+      {result.error?.status === 404 && result.error.code !== "directory-scope-mismatch" &&
+        writeFeedback?.status === "unconfirmed" && onCheckWrite && (
         <button className="btn" type="button" aria-disabled={mutating}
           onClick={() => { if (!mutating) onCheckWrite(); }}>{t("directory.checkWrite")}</button>
       )}
     </>} />;
-  return mode === "edit"
+  const editable = !props.client || (props.client.enabled && result.data.enabled);
+  return mode === "edit" && editable
     ? <DirectoryEditor {...props} record={result.data} />
-    : <DirectoryDetail {...props} resource={resource} id={id} record={result.data} reload={result.reload} />;
+    : <DirectoryDetail {...props} resource={resource} id={id} record={result.data} reload={result.reload}
+      readOnlyEdit={props.readOnlyEdit || mode === "edit"} />;
 }
 
 export default function DirectoryPage(props) {
   const { route, permissions, navigate } = props;
-  const { resource, id, mode } = route;
+  const { api, returnTo, listFeedback } = props;
+  const { resource, id, mode, clientId } = route;
   const [filters, setFilters] = useState({});
   const [returnFocus, setReturnFocus] = useState(null);
   const read = canDirectory(resource, "read", permissions);
-  const create = canDirectory(resource, "create", permissions);
-  const update = canDirectory(resource, "update", permissions);
-  if (mode === "create" && create) return <DirectoryEditor {...props} key={`${resource}:create`} />;
-  if (mode === "edit" && read && !update) {
-    return <DirectoryRecord {...props} route={{ ...route, mode: "detail" }} readOnlyEdit
-      key={`${resource}:readonly:${id}`} />;
+  const canReadClient = Boolean(clientId && canDirectory("clients", "read", permissions));
+  const loadClient = useCallback((signal) => canReadClient
+    ? api.get("clients", clientId, { signal }) : Promise.resolve(null), [api, clientId, canReadClient]);
+  const clientResult = useRemoteData(canReadClient ? clientId : null, loadClient);
+  if (clientId && !canReadClient) return <StatePanel title={t("error.forbidden")} description={t("directory.noRead")} error page />;
+  if (clientId && clientResult.phase === "loading") return <StatePanel title={t("common.loading")} loading />;
+  if (clientId && clientResult.phase === "error") {
+    return <DirectoryReadError error={clientResult.error} retry={clientResult.reload} page
+      back={<BackLink resource="clients" navigate={navigate} />} />;
   }
-  if (!read || mode === "create") {
-    return (
+  const client = canReadClient ? clientResult.data : null;
+  const create = canDirectory(resource, "create", permissions) && (!client || client.enabled);
+  const update = canDirectory(resource, "update", permissions);
+  const scope = directoryPath(resource, "list", undefined, clientId);
+  let content;
+  if (mode === "create" && create) content = <DirectoryEditor {...props} client={client} key={`${scope}:create`} />;
+  else if (mode === "edit" && read && !update) {
+    content = <DirectoryRecord {...props} client={client} route={{ ...route, mode: "detail" }} readOnlyEdit
+      key={`${scope}:readonly:${id}`} />;
+  } else if (!read || mode === "create") {
+    content = (
       <StatePanel title={t("error.forbidden")} error page
-        description={t(mode === "create" || mode === "edit" ? "directory.noWrite" : "directory.noRead")}>
-        {read && <BackLink resource={resource} navigate={navigate} />}
+        description={t(mode === "create" && client && !client.enabled ? "directory.clientInactive"
+          : mode === "create" || mode === "edit" ? "directory.noWrite" : client ? "directory.employeesNoRead" : "directory.noRead")}>
+        {read && mode !== "list" && <BackLink resource={resource} navigate={navigate} clientId={clientId} />}
         {!read && create && mode !== "create" && (
-          <RouteLink href={directoryPath(resource, "create")} navigate={navigate}>{t(`directory.create.${resource}`)}</RouteLink>
+          <RouteLink href={directoryPath(resource, "create", undefined, clientId)} navigate={navigate}>
+            {t(client ? "directory.addEmployee" : `directory.create.${resource}`)}
+          </RouteLink>
         )}
       </StatePanel>
     );
-  }
-  if (mode !== "list") return <DirectoryRecord {...props} key={`${resource}:${mode}:${id}`} />;
-  return (
-    <DirectoryList {...props} key={resource} resource={resource}
-      filter={filters[resource] ?? defaultFilter}
-      setFilter={(filter) => setFilters((current) => ({ ...current, [resource]: filter }))}
-      returnFocus={returnFocus} setReturnFocus={setReturnFocus} />
-  );
+  } else if (mode !== "list") content = <DirectoryRecord {...props} client={client} key={`${scope}:${mode}:${id}`} />;
+  else content = <DirectoryList {...props} client={client} key={scope} resource={resource} listFeedback={listFeedback}
+    filter={filters[scope] ?? defaultFilter}
+    setFilter={(filter) => setFilters((current) => ({ ...current, [scope]: filter }))}
+    returnFocus={returnFocus} setReturnFocus={setReturnFocus} />;
+  return client ? <>
+    <ClientSections client={client} employees permissions={permissions} navigate={navigate} returnTo={returnTo} />
+    {content}
+  </> : content;
 }

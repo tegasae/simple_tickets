@@ -51,6 +51,15 @@ export function readRoute(pathname, search = "") {
 function readDirectory(pathname) {
   const path = pathname.replace(/\/$/, "");
   if (path === "/roles") return { page: "roleIndex" };
+  const scoped = /^\/clients\/(\d+)\/employees(?:\/(new|(\d+)(\/edit)?))?$/.exec(path);
+  if (scoped) {
+    const clientId = positiveInteger(scoped[1]);
+    const id = positiveInteger(scoped[3]);
+    if (!clientId || (scoped[3] && !id)) return null;
+    const context = { page: "directory", resource: "users", clientId };
+    if (id) return { ...context, mode: scoped[4] ? "edit" : "detail", id };
+    return { ...context, mode: scoped[2] === "new" ? "create" : "list" };
+  }
   for (const [resource, base] of Object.entries(directoryPaths)) {
     if (path === base) return { page: "directory", resource, mode: "list" };
     if (!path.startsWith(`${base}/`)) continue;
@@ -63,11 +72,20 @@ function readDirectory(pathname) {
   return null;
 }
 
-export function directoryPath(resource, mode, id) {
-  const base = directoryPaths[resource];
+function recordPath(base, mode, id) {
   if (mode === "create") return `${base}/new`;
   if (!id) return base;
   return `${base}/${id}${mode === "edit" ? "/edit" : ""}`;
+}
+
+export function clientEmployeesPath(clientId, mode, employeeId) {
+  return recordPath(`/clients/${clientId}/employees`, mode, employeeId);
+}
+
+export function directoryPath(resource, mode, id, clientId) {
+  return resource === "users" && clientId
+    ? clientEmployeesPath(clientId, mode, id)
+    : recordPath(directoryPaths[resource], mode, id);
 }
 
 export const ticketPath = (id) => `/tickets/${id}`;

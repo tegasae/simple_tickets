@@ -19,6 +19,14 @@ export function canCreateTicket(permissions) {
     && (permissions.includes("ticket.created") || permissions.includes("ticket.operation"));
 }
 
+export function canRecommendHotline(permissions) {
+  return permissions.includes("ticket.set_remote_recommendation");
+}
+
+export function newTicketRecommendation(value, canRecommend) {
+  return canRecommend && value !== false;
+}
+
 export function allowedFields(status, permissions) {
   if (!editableStatuses.has(status)) return [];
   return Object.keys(fieldLabels).filter((field) => permissions.includes(
@@ -45,12 +53,15 @@ export function hasWorkflowInput(form) {
 
 export const emptyTicket = Object.freeze({
   client_id: 0, text_of_ticket: "", description: "", user_id: 0, contact_user_id: 0,
-  department_id: 0, remote_work_recommended: false, urgency: "normal", planned_at: null, comment: "",
+  department_id: 0, remote_work_recommended: null, urgency: "normal", planned_at: null, comment: "",
 });
 
 export function changeNewField(data, field, value) {
   if (field === "client_id" && value !== data.client_id) {
     return { ...data, client_id: value, user_id: 0, contact_user_id: 0 };
+  }
+  if (field === "remote_work_recommended") {
+    return { ...data, remote_work_recommended: value === false ? false : null };
   }
   return { ...data, [field]: value };
 }

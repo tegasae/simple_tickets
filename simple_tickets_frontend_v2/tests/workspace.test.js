@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readRoute, relatedPath } from "../src/app/routes.js";
 import {
-  allowedFields, canCreateTicket, canPostComment, changeNewField, emptyTicket, hasNewDraft, isDirty, withinReplayWindow,
+  allowedFields, canCreateTicket, canPostComment, canRecommendHotline, changeNewField, emptyTicket,
+  hasNewDraft, isDirty, newTicketRecommendation, withinReplayWindow,
 } from "../src/features/tickets/workspaceState.js";
 
 test("author needs client.view and can open the new route without the ticket view grant", () => {
@@ -38,6 +39,20 @@ test("field edits and comments have distinct state and permission requirements",
   assert.equal(canPostComment("at_work", ["ticket.view"], false), false);
   assert.equal(canPostComment("cancelled", ["ticket.operation"], false), false);
   assert.equal(canPostComment("accepted", ["ticket.operation"], true), false);
+});
+
+test("the hotline creation default respects permissions and does not dirty a pristine draft", () => {
+  const allowed = canRecommendHotline(["ticket.created", "client.view", "ticket.set_remote_recommendation"]);
+  const limited = canRecommendHotline(["ticket.created", "client.view"]);
+  assert.equal(newTicketRecommendation(emptyTicket.remote_work_recommended, allowed), true);
+  assert.equal(newTicketRecommendation(emptyTicket.remote_work_recommended, limited), false);
+  assert.equal(newTicketRecommendation(true, limited), false);
+  assert.equal(hasNewDraft(emptyTicket), false);
+
+  const optedOut = changeNewField(emptyTicket, "remote_work_recommended", false);
+  assert.equal(newTicketRecommendation(optedOut.remote_work_recommended, allowed), false);
+  assert.equal(hasNewDraft(optedOut), true);
+  assert.deepEqual(changeNewField(optedOut, "remote_work_recommended", true), emptyTicket);
 });
 
 test("an uncertain POST cannot replay outside the safe idempotency interval", () => {

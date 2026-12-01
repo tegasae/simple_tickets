@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import { createDirectoryApi } from '../src/api/resources/directory.js';
 import { ApiError, createApi } from '../src/api/transport.js';
+import { clientEmployeesPath, directoryPath, readRoute } from '../src/app/routes.js';
 import {
   DIRECTORIES, canDirectory, canDirectoryAction, directoryFormValues, directoryLabel, directoryPayload,
 } from '../src/features/admin/directoryModel.js';
@@ -51,6 +52,36 @@ test('directory collections and details use the exact FastAPI paths, preserving 
   await assert.rejects(api.get('users', 3), { code: 'invalid-response' });
   responses.set('/admin/admins/', [{ ...ADMIN, roles: ['4'] }]);
   await assert.rejects(api.list('admins'), { code: 'invalid-response' });
+});
+
+test('client employee paths preserve the client and use the existing directory resource', () => {
+  const context = { page: 'directory', resource: 'users', clientId: 11 };
+  assert.deepEqual(readRoute(clientEmployeesPath(11)), { ...context, mode: 'list' });
+  assert.deepEqual(readRoute(clientEmployeesPath(11, 'create')), { ...context, mode: 'create' });
+  assert.deepEqual(readRoute(clientEmployeesPath(11, 'detail', 3)), { ...context, mode: 'detail', id: 3 });
+  assert.deepEqual(readRoute(directoryPath('users', 'edit', 3, 11)), { ...context, mode: 'edit', id: 3 });
+  assert.deepEqual(readRoute('/users/3/edit'), { page: 'directory', resource: 'users', mode: 'edit', id: 3 });
+  for (const malformed of ['/clients/0/employees', '/clients/11/employees/9007199254740992',
+    '/clients/11/employees/new/edit', '/clients/11/employees/3/other']) {
+    assert.deepEqual(readRoute(malformed), { page: 'notFound' });
+  }
+});
+
+test('employee reads use the scoped API and reject records from another client', async () => {
+  const paths = [];
+  let scopedRows = [USER, { ...USER, employee_id: 5, enabled: false }];
+  const api = createDirectoryApi({ get: async (path) => {
+    paths.push(path);
+    return path.endsWith('/client/11') ? scopedRows : USER;
+  } });
+  assert.deepEqual(await api.list('users', { clientId: 11 }), scopedRows);
+  assert.deepEqual(await api.get('users', 3, { clientId: 11 }), USER);
+  await assert.rejects(api.get('users', 3, { clientId: 12 }), { status: 404, code: 'directory-scope-mismatch' });
+  scopedRows = [USER, { ...USER, employee_id: 6, client_id: 12 }];
+  await assert.rejects(api.list('users', { clientId: 11 }), { code: 'invalid-response' });
+  await assert.rejects(api.list('users', { clientId: 0 }), { code: 'invalid-request' });
+  await assert.rejects(api.get('clients', 11, { clientId: 11 }), { code: 'invalid-request' });
+  assert.deepEqual(paths, [ '/admin/users/client/11', '/admin/users/3', '/admin/users/3', '/admin/users/client/11' ]);
 });
 
 test('directory create uses an idempotency key and profile PUT preserves a complete typed body', async () => {

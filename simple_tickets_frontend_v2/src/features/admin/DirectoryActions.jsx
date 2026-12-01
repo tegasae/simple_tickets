@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEntityCatalog, useEntityNames } from "../../app/EntityReads.jsx";
 import { ConfirmationDialog } from "../../app/layout.jsx";
 import { directoryPath } from "../../app/routes.js";
-import { useRemoteData } from "../../app/useRemoteData.js";
+import { entityLabel, entityOptionLabels } from "../../shared/entityNames.js";
 import { renderMessage, t } from "../../shared/i18n/messages.js";
 import { canDirectory, canDirectoryAction, directoryLabel } from "./directoryModel.js";
 
@@ -23,6 +24,7 @@ function CommandPanel({ action, label, busy, canSubmit = true, onSubmit, onCance
 
 function CatalogState({ result, empty }) {
   if (result.phase === "loading") return <p role="status">{t("common.loading")}</p>;
+  if (result.phase === "forbidden" || result.error?.status === 403) return <p role="alert">{t("directory.referenceUnavailable")}</p>;
   if (result.phase === "error") return <div role="alert">
     <p>{t("directory.actionCatalogError")}</p>
     <button type="button" className="btn" onClick={result.reload}>{t("common.retry")}</button>
@@ -30,12 +32,12 @@ function CatalogState({ result, empty }) {
   return empty ? <p role="status">{t("directory.actionCatalogEmpty")}</p> : null;
 }
 
-function RoleChoices({ api, resource, record, action, busy, onSubmit, onCancel }) {
+function RoleChoices({ resource, record, action, busy, onSubmit, onCancel }) {
   const group = resource === "admins" ? "adminRoles" : "userRoles";
-  const load = useCallback((signal) => api.list(group, { signal }), [api, group]);
-  const result = useRemoteData(group, load);
+  const result = useEntityCatalog(group);
   const removing = action === "revokeRoles";
-  const available = (result.data ?? []).filter((row) => record.roles.includes(row.role_id) === removing);
+  const available = [...(result.data?.values() ?? [])].filter((row) => record.roles.includes(row.role_id) === removing);
+  const names = entityOptionLabels(available, "role_id");
   const [selected, setSelected] = useState([]);
   const eligible = selected.filter((id) => available.some((role) => role.role_id === id));
 
@@ -53,16 +55,16 @@ function RoleChoices({ api, resource, record, action, busy, onSubmit, onCancel }
         <input type="checkbox" checked={eligible.includes(role.role_id)}
           onChange={(event) => setSelected(event.target.checked
             ? [...selected, role.role_id] : selected.filter((id) => id !== role.role_id))} />
-        {directoryLabel(group, role)} <span className="muted">{t("common.identifier", { id: role.role_id })}</span>
+        {names.get(role.role_id)}
       </label>)}
     </fieldset>}
   </CommandPanel>;
 }
 
-function DepartmentChoice({ api, busy, record, onSubmit, onCancel }) {
-  const load = useCallback((signal) => api.list("departments", { signal }), [api]);
-  const result = useRemoteData("departments", load);
-  const available = (result.data ?? []).filter((row) => row.enabled && row.department_id !== record.department_id);
+function DepartmentChoice({ busy, record, onSubmit, onCancel }) {
+  const result = useEntityCatalog("departments");
+  const available = [...(result.data?.values() ?? [])].filter((row) => row.enabled && row.department_id !== record.department_id);
+  const names = entityOptionLabels(available, "department_id");
   const [selected, setSelected] = useState("");
 
   function submit(event) {
@@ -78,7 +80,7 @@ function DepartmentChoice({ api, busy, record, onSubmit, onCancel }) {
       {t("directory.departmentChoice")}
       <select required value={selected} disabled={busy} onChange={(event) => setSelected(event.target.value)}>
         <option value="">{t("directory.chooseDepartment")}</option>
-        {available.map((row) => <option key={row.department_id} value={row.department_id}>{row.name}</option>)}
+        {available.map((row) => <option key={row.department_id} value={row.department_id}>{names.get(row.department_id)}</option>)}
       </select>
     </label>}
   </CommandPanel>;
@@ -119,7 +121,7 @@ function Credentials({ action, busy, self, onSubmit, onCancel }) {
   </CommandPanel>;
 }
 
-export default function DirectoryActions({ api, mutations, resource, id, record, reload, permissions, actorId, navigate }) {
+export default function DirectoryActions({ mutations, resource, id, record, reload, permissions, actorId, navigate, client }) {
   const [action, setAction] = useState(null);
   const active = useRef(false);
   useLayoutEffect(() => {
@@ -127,6 +129,16 @@ export default function DirectoryActions({ api, mutations, resource, id, record,
     return () => { active.current = false; };
   }, []);
   const { busy, feedback, passwordPending } = mutations.state(resource, id);
+  const roleChanges = feedback?.roleChanges;
+  const changedRoleIds = useMemo(() => roleChanges ? [...roleChanges.applied, ...roleChanges.remaining] : [], [roleChanges]);
+  const changedRoles = useEntityNames(resource === "admins" ? "adminRoles" : "userRoles", changedRoleIds);
+  const formatRoles = (ids) => ids.map((roleId) => entityLabel(changedRoles, roleId)).join(", ");
+  const message = roleChanges ? {
+    ...feedback.message,
+    params: { applied: formatRoles(roleChanges.applied), remaining: formatRoles(roleChanges.remaining) },
+  } : feedback?.message;
+  const clientId = client?.client_id;
+  const activeClient = !client || client.enabled;
   const blocked = busy || feedback?.status === "unconfirmed";
   const allowed = (value) => canDirectoryAction(resource, value, permissions);
   const self = resource === "admins" && id === actorId;
@@ -134,16 +146,17 @@ export default function DirectoryActions({ api, mutations, resource, id, record,
   const attached = Boolean(record.login);
   const controls = [];
   const lifecycle = record.enabled ? "disable" : "enable";
-  if (typeof record.enabled === "boolean" && allowed(lifecycle) && !(self && lifecycle === "disable")) controls.push(lifecycle);
+  if (typeof record.enabled === "boolean" && allowed(lifecycle) && !(self && lifecycle === "disable") &&
+      (activeClient || lifecycle === "disable")) controls.push(lifecycle);
   if (employee) {
-    if (!attached && record.enabled && allowed("attachAccount")) controls.push("attachAccount");
+    if (activeClient && !attached && record.enabled && allowed("attachAccount")) controls.push("attachAccount");
     if (attached) {
-      if (record.enabled && !record.enabled_login && allowed("enableAccount")) controls.push("enableAccount");
+      if (activeClient && record.enabled && !record.enabled_login && allowed("enableAccount")) controls.push("enableAccount");
       if (!self && record.enabled_login && allowed("disableAccount")) controls.push("disableAccount");
-      if (allowed("changePassword")) controls.push("changePassword");
-      if (!self && allowed("detachAccount")) controls.push("detachAccount");
+      if (activeClient && allowed("changePassword")) controls.push("changePassword");
+      if (activeClient && !self && allowed("detachAccount")) controls.push("detachAccount");
     }
-    if (record.enabled && allowed("grantRoles")) controls.push("grantRoles");
+    if (activeClient && record.enabled && allowed("grantRoles")) controls.push("grantRoles");
     if (record.roles.length && allowed("revokeRoles")) controls.push("revokeRoles");
   }
   if (resource === "admins") {
@@ -154,7 +167,9 @@ export default function DirectoryActions({ api, mutations, resource, id, record,
 
   function settle(result) {
     if (!active.current || !result) return;
-    if (result.removed) navigate(directoryPath(resource), { replace: true });
+    if (result.removed) navigate(directoryPath(resource, "list", undefined, clientId), {
+      replace: true, state: clientId ? { clientEmployeeDeleted: true } : null,
+    });
     else if (result.record || result.status === "conflict") reload();
     if (result.status !== "rejected" || !["grantRoles", "revokeRoles", "changeDepartment", "attachAccount", "changePassword"].includes(action)) {
       setAction(null);
@@ -163,7 +178,7 @@ export default function DirectoryActions({ api, mutations, resource, id, record,
 
   async function send(data) {
     if (blocked || !controls.includes(action)) return;
-    const transaction = { resource, id, record };
+    const transaction = { resource, id, record, clientId };
     const result = action === "remove" ? await mutations.remove(transaction)
       : await mutations.command({ ...transaction, action, data });
     settle(result);
@@ -179,21 +194,21 @@ export default function DirectoryActions({ api, mutations, resource, id, record,
   return <section className="panel directory-actions-panel" aria-label={t("directory.actionsTitle")}>
     <h2>{t("directory.actionsTitle")}</h2>
     {feedback && <div className="directory-action-feedback">
-      <p role={["success", "notice"].includes(feedback.status) ? "status" : "alert"}>{renderMessage(feedback.message)}</p>
+      <p role={["success", "notice"].includes(feedback.status) ? "status" : "alert"}>{renderMessage(message)}</p>
       {passwordPending && <button type="button" className="btn" disabled={busy}
         onClick={() => mutations.stopPasswordCheck(resource, id)}>{t("directory.passwordStopCheck")}</button>}
       {!passwordPending && feedback.status === "unconfirmed" && <button type="button" className="btn" disabled={busy}
-        onClick={async () => settle(await mutations.check(resource, id))}>{t("directory.actionCheck")}</button>}
+        onClick={async () => settle(await mutations.check(resource, id, clientId))}>{t("directory.actionCheck")}</button>}
     </div>}
     <div className="directory-action-row">
       {controls.map((value) => <button key={value} type="button" className="btn" disabled={blocked}
         onClick={() => setAction(value)}>{t(`directory.action.${value}`)}</button>)}
     </div>
     {current === "grantRoles" || current === "revokeRoles"
-      ? <RoleChoices key={current} api={api} resource={resource} record={record} action={current}
+      ? <RoleChoices key={current} resource={resource} record={record} action={current}
         busy={blocked} onSubmit={send} onCancel={close} />
       : current === "changeDepartment"
-        ? <DepartmentChoice api={api} record={record} busy={blocked} onSubmit={send} onCancel={close} />
+        ? <DepartmentChoice record={record} busy={blocked} onSubmit={send} onCancel={close} />
         : current === "attachAccount" || current === "changePassword"
           ? <Credentials key={current} action={current} busy={blocked} self={self} onSubmit={send} onCancel={close} />
           : current && <ConfirmationDialog title={title}

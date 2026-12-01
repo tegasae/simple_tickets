@@ -109,6 +109,12 @@ function collectionPath(definition) {
   return definition.roles ? definition.path : `${definition.path}/`;
 }
 
+function requireClientScope(resource, clientId) {
+  if (clientId === undefined) return;
+  if (resource !== 'users') throw new ApiError(0, 'invalid-request');
+  requireId(clientId);
+}
+
 function requireFields(payload, fields) {
   const invalid = fields.filter((field) => field === 'department_id'
     ? !isDepartmentId(payload[field])
@@ -157,19 +163,25 @@ export function createDirectoryApi(session) {
   return {
     bindSignal: (signal) => session.bindSignal?.(signal) ?? signal,
 
-    async list(resource, { signal } = {}) {
+    async list(resource, { signal, clientId } = {}) {
       const definition = requireResource(resource);
-      const rows = await session.get(collectionPath(definition), { signal });
-      if (!Array.isArray(rows) || !rows.every(definition.check)) {
+      requireClientScope(resource, clientId);
+      const path = clientId === undefined ? collectionPath(definition) : `${definition.path}/client/${clientId}`;
+      const rows = await session.get(path, { signal });
+      if (!Array.isArray(rows) || !rows.every((row) => definition.check(row) &&
+          (clientId === undefined || row.client_id === clientId))) {
         throw new ApiError(200, 'invalid-response');
       }
       return rows;
     },
 
-    async get(resource, id, { signal } = {}) {
+    async get(resource, id, { signal, clientId } = {}) {
       const definition = requireResource(resource);
+      requireClientScope(resource, clientId);
       requireId(id);
-      return requireRow(definition, await session.get(`${definition.path}/${id}`, { signal }), id);
+      const row = requireRow(definition, await session.get(`${definition.path}/${id}`, { signal }), id);
+      if (clientId !== undefined && row.client_id !== clientId) throw new ApiError(404, 'directory-scope-mismatch');
+      return row;
     },
 
     async create(resource, payload, { idempotencyKey, signal } = {}) {

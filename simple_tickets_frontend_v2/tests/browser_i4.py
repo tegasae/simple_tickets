@@ -59,8 +59,13 @@ class BrowserI4(unittest.TestCase):
     def ticket_page(self, profile, scenario):
         ticket = ACCOUNTS["management"]["tickets"][scenario]
         page = self.page_for(profile, f"/tickets/{ticket['id']}")
-        expect(self.heading(page, ticket["title"])).to_be_visible()
+        self.assert_ticket(page, ticket)
         return page, f"{API}/tickets/{ticket['id']}"
+
+    def assert_ticket(self, page, ticket):
+        expect(self.heading(page, f"Заявка № {ticket['id']}")).to_be_visible()
+        expect(page.get_by_role("region", name="Описание", exact=True)
+               .get_by_text(ticket["title"], exact=True)).to_be_visible()
 
     def confirm(self, page):
         return self.button(page, "Подтвердить")
@@ -100,7 +105,9 @@ class BrowserI4(unittest.TestCase):
         form = page.get_by_role("form", name="Создать клиента")
         form.get_by_role("textbox", name="Название", exact=True).fill(f"Клиент без просмотра {token_hex(4)}")
         created = self.record_request(page, "POST", f"{API}/clients/", self.button(form, "Создать"), 201).json()
-        expect(page.get_by_role("status").filter(has_text=f"Запись № {created['client_id']} создана.")).to_be_visible()
+        expect(page.get_by_role("status").filter(
+            has_text=f"Запись «{created['name']}» создана. Номер — {created['client_id']}."
+        )).to_be_visible()
         expect(page).to_have_url(ORIGIN + "/clients/new")
         expect(page.get_by_role("link", name="К списку", exact=True)).to_have_count(0)
         self.assertEqual(reads, [])
@@ -143,7 +150,9 @@ class BrowserI4(unittest.TestCase):
         self.assertEqual(len(attempts), 2)
         self.assertTrue(attempts[0][0])
         self.assertEqual(attempts[0], attempts[1])
-        expect(page.get_by_role("status").filter(has_text=f"Запись № {replayed['client_id']} создана.")).to_be_visible()
+        expect(page.get_by_role("status").filter(
+            has_text=f"Запись «{replayed['name']}» создана. Номер — {replayed['client_id']}."
+        )).to_be_visible()
         viewer = self.page_for("catalog_reader", "/clients")
         expect(viewer.get_by_role("row").filter(has_text=title)).to_have_count(1)
 
@@ -266,7 +275,7 @@ class BrowserI4(unittest.TestCase):
         self.assertEqual(response["statuses"][-1]["status"], "cancelled")
         self.assertEqual(response["statuses"][-1]["comment"], "Синтетическая причина отмены в браузере")
         expect(page.locator('.badge[data-status="cancelled"]')).to_have_text("Отменено")
-        expect(self.heading(page, ACCOUNTS["management"]["tickets"]["cancel"]["title"])).to_be_visible()
+        self.assert_ticket(page, ACCOUNTS["management"]["tickets"]["cancel"])
         expect(self.button(page, "Отменить заявку")).to_have_count(0)
 
     def test_delete_warning_and_lost_response_are_reconciled_without_replay(self):
@@ -302,7 +311,8 @@ class BrowserI4(unittest.TestCase):
         expect(dialog).to_have_count(0)
         expect(action).to_be_disabled()
         self.record_request(page, "GET", endpoint, check, 404)
-        expect(self.heading(page, ACCOUNTS["management"]["tickets"]["delete_linked"]["title"])).to_have_count(0)
+        deleted_id = ACCOUNTS["management"]["tickets"]["delete_linked"]["id"]
+        expect(self.heading(page, f"Заявка № {deleted_id}")).to_have_count(0)
         self.assertEqual(attempts, [(204, None)])
 
     def test_unknown_delete_stays_locked_when_ticket_is_still_present(self):
@@ -329,13 +339,13 @@ class BrowserI4(unittest.TestCase):
         expect(check).to_be_visible()
         expect(action).to_be_disabled()
         ticket = ACCOUNTS["management"]["tickets"]["cancel_at_work"]
-        expect(self.heading(page, ticket["title"])).to_be_visible()
+        self.assert_ticket(page, ticket)
         self.button(page, f"Закрыть заявку № {ticket['id']}").click()
         close = page.get_by_role("dialog", name=f"Действие по заявке № {ticket['id']} не подтверждено")
         self.button(close, "Закрыть вкладку").click()
         row = page.get_by_role("row").filter(has_text=ticket["title"])
         row.get_by_role("link", name=f"№ {ticket['id']}", exact=True).click()
-        expect(self.heading(page, ticket["title"])).to_be_visible()
+        self.assert_ticket(page, ticket)
         expect(action).to_be_disabled()
         expect(check).to_have_count(1)
         self.assertEqual(attempts, [None])

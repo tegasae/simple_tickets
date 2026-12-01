@@ -1,8 +1,10 @@
-import { useCallback, useLayoutEffect, useRef } from "react";
+import { useCallback, useContext, useLayoutEffect, useMemo, useRef } from "react";
 import { ApiError } from "../../api/transport.js";
+import { EntityReads, useEntityNames } from "../../app/EntityReads.jsx";
 import { ErrorPanel, RouteLink, StatePanel } from "../../app/layout.jsx";
-import { ticketPath } from "../../app/routes.js";
+import { clientEmployeesPath, relatedPath, ticketPath } from "../../app/routes.js";
 import { useRemoteData } from "../../app/useRemoteData.js";
+import { entityLabel, entityName } from "../../shared/entityNames.js";
 import { t } from "../../shared/i18n/messages.js";
 import TicketFields from "./TicketFields.jsx";
 import { fieldErrors, writeError } from "./writeMessages.js";
@@ -80,8 +82,11 @@ export function CloseDraftDialog({ id, busy, canSave, pendingWorkflow, onSaveClo
   );
 }
 
-export function NewTicketPage({ creation, permissions, referencesApi, canView, openTicket }) {
+export function NewTicketPage({ creation, permissions, canView, openTicket }) {
   const { state } = creation;
+  const error = creation.replayBlocked
+    ? t("ticketForm.replayRecommendationPermission")
+    : state.error && writeError(state.error, { idempotent: state.uncertain });
   const heading = useRef(null);
   useLayoutEffect(() => {
     if (!state.createdId) heading.current?.focus();
@@ -107,10 +112,10 @@ export function NewTicketPage({ creation, permissions, referencesApi, canView, o
       <div className="panel detail-panel">
         <TicketFields mode="create" values={state.values} onChange={creation.change} onSubmit={creation.submit}
           busy={state.busy} locked={state.uncertain}
-          hideSubmit={state.error?.code === "replay-expired"}
+          hideSubmit={creation.replayBlocked || state.error?.code === "replay-expired"}
           submitLabel={state.uncertain ? t("work.repeatIntent") : undefined}
-          error={state.error ? writeError(state.error, { idempotent: state.uncertain }) : ""}
-          fieldErrors={fieldErrors(state.error)} permissions={permissions} referencesApi={referencesApi} />
+          error={error}
+          fieldErrors={fieldErrors(state.error)} permissions={permissions} />
       </div>
     </section>
   );
@@ -120,18 +125,22 @@ function Detail({ label, value }) {
   return <div><dt>{t(label)}</dt><dd>{value || t("common.missing")}</dd></div>;
 }
 
-export function RelatedPage({ ticket, route, referencesApi, permissions, onBack }) {
+export function RelatedPage({ ticket, route, permissions, onBack, navigate }) {
   const { id, type, relatedId } = route;
   const isClient = type === "client";
   const relation = isClient ? "client" : ticket.user_id === relatedId ? "requester" : "contact";
   const sameRelation = isClient ? ticket.client_id === relatedId : [ticket.user_id, ticket.contact_user_id].includes(relatedId);
   const allowed = permissions.includes(isClient ? "client.view" : "user.view");
-  const load = useCallback((signal) => {
+  const { api: reads } = useContext(EntityReads);
+  const load = useCallback(() => {
     if (!sameRelation) return Promise.reject(new ApiError(404));
     if (!allowed) return Promise.reject(new ApiError(403));
-    return isClient ? referencesApi.client(relatedId, { signal }) : referencesApi.user(relatedId, { signal });
-  }, [allowed, sameRelation, isClient, referencesApi, relatedId]);
-  const result = useRemoteData(`${type}:${relatedId}:${allowed}:${sameRelation}`, load);
+    return reads.detail(isClient ? "clients" : "users", relatedId, ticket.client_id);
+  }, [allowed, sameRelation, isClient, reads, relatedId, ticket.client_id]);
+  const result = useRemoteData(load, load);
+  const clientId = !isClient && result.data?.client_id;
+  const clientIds = useMemo(() => [clientId], [clientId]);
+  const clients = useEntityNames("clients", clientIds);
   const heading = useRef(null);
   useLayoutEffect(() => {
     const active = document.activeElement;
@@ -154,13 +163,19 @@ export function RelatedPage({ ticket, route, referencesApi, permissions, onBack 
   }
 
   const entity = result.data;
-  const name = isClient ? entity.name : [entity.first_name, entity.last_name].filter(Boolean).join(" ");
+  const name = entityName(entity);
+  const employeeHref = isClient && permissions.some((permission) => ["user.view", "user.operation"].includes(permission))
+    ? clientEmployeesPath(relatedId) : null;
   return (
     <article>
       {back}
       <header className="page-head">
-        <p className="ticket-number">{t(`relation.${relation}`, { id: relatedId })}</p>
+        <p className="ticket-number">{t(`ticket.${relation}`)}</p>
         <h1 ref={heading} tabIndex={-1}>{name || t("common.missing")}</h1>
+        {employeeHref && <RouteLink href={employeeHref} className="btn"
+          onFollow={() => navigate(employeeHref, { state: { clientEmployeesReturn: relatedPath(id, type, relatedId) } })}>
+          {t("directory.clientEmployees")}
+        </RouteLink>}
       </header>
       <section className="panel detail-panel" aria-label={t("ticket.references")}>
         <dl className="metadata">
@@ -168,7 +183,7 @@ export function RelatedPage({ ticket, route, referencesApi, permissions, onBack 
           <Detail label="relation.email" value={entity.email} />
           <Detail label="relation.phone" value={entity.phone} />
           {isClient && <Detail label="relation.address" value={entity.address} />}
-          {!isClient && <Detail label="ticket.client" value={entity.client_id} />}
+          {!isClient && <Detail label="ticket.client" value={entityLabel(clients, clientId)} />}
         </dl>
         {isClient && entity.description && <p className="description">{entity.description}</p>}
       </section>

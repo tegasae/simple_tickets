@@ -12,6 +12,7 @@
 | [RUNTIME_CONFIGURATION.md](RUNTIME_CONFIGURATION.md) | Публикация тем, языков и подписей интерфейса без пересборки |
 | [APPEARANCE_REPORT.md](APPEARANCE_REPORT.md) | Реализация и результаты проверок BK-013/014 |
 | [RELEASE_ACCEPTANCE_REPORT.md](RELEASE_ACCEPTANCE_REPORT.md) | Кандидат I5, профиль стенда, измерения и условия эксплуатационного допуска |
+| [USER_REVIEW_REPORT.md](USER_REVIEW_REPORT.md) | Доработки имён, рекомендации и раздела сотрудников после пользовательской проверки |
 | [DECISIONS.md](DECISIONS.md) | Ответы владельца, статусы DEC, альтернативы и открытые вопросы |
 | [OWNER_ANSWERS.md](OWNER_ANSWERS.md) | Архив ответов владельца после первого консилиума |
 | [CONSILIUM_LOG.md](CONSILIUM_LOG.md) | Консилиумы, разногласия и результаты рецензирования |

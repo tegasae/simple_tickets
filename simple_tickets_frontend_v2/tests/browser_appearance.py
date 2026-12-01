@@ -32,6 +32,7 @@ THEME_LABEL = "Тема оформления"
 LANGUAGE_LABEL = "Язык интерфейса"
 TICKET_TITLE = "Проверка печати"
 TICKET_PATH = "/tickets/1"
+TICKET_HEADING = "Заявка № 1"
 DIST = None
 ACCOUNTS = None
 
@@ -203,7 +204,8 @@ class BrowserAppearance(unittest.TestCase):
                 page.get_by_role("button", name=button, exact=True).click()
         self.assertEqual(auth.value.status, 200)
         self.assertEqual(ticket.value.status, 200)
-        expect(page.get_by_role("heading", level=1, name=TICKET_TITLE, exact=True)).to_be_visible()
+        expect(page.get_by_role("heading", level=1, name=TICKET_HEADING, exact=True)).to_be_visible()
+        expect(page.get_by_role("region", name="Описание", exact=True).get_by_text(TICKET_TITLE, exact=True)).to_be_visible()
         return ticket.value.json()
 
     @staticmethod
@@ -383,7 +385,7 @@ class BrowserAppearance(unittest.TestCase):
         page.reload()
         expect(root).to_have_attribute("lang", "ru-RU")
         expect(language).to_have_count(0)
-        expect(page.get_by_role("heading", level=1, name=TICKET_TITLE, exact=True)).to_be_visible()
+        expect(page.get_by_role("heading", level=1, name=TICKET_HEADING, exact=True)).to_be_visible()
 
         remote_id = "https://example.invalid/runtime-locale"
         self.publish(LANGUAGES, {**manifest, "defaultLanguage": remote_id,
