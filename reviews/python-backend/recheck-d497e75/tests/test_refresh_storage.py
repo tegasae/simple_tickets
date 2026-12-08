@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 from old_review_tests.conftest import sample  # noqa: F401
 from src.web.auth.services.services import TokenService
-from src.web.auth.storage import TokenStorageMemory
+from src.old.auth.storage import TokenStorageMemory
 from src.web.auth.tokens import JWTToken
 from src.web.config import Settings
 
@@ -59,7 +59,7 @@ def test_failed_encoding_keeps_previous_session_in_memory(monkeypatch):
 
 
 def test_sqlite_rotation_rolls_back_if_insert_fails(tmp_path, monkeypatch):
-    from src.web.auth.storage_sqlite import TokenStorageSQLite
+    from src.old.auth.storage_sqlite import TokenStorageSQLite
 
     path = tmp_path / "refresh.sqlite3"
     service = TokenService(token_storage=TokenStorageSQLite(path), settings=Settings())

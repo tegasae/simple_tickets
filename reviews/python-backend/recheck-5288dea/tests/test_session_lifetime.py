@@ -7,7 +7,7 @@ import pytest
 
 from conftest import transaction
 from src.web.auth.exceptions import TokenNotFoundError
-from src.web.auth.storage_sqlite import TokenStorageSQLite
+from src.old.auth.storage_sqlite import TokenStorageSQLite
 from src.web.auth.tokens import AccessToken, RefreshToken, hash_token
 from src.web.config import Settings
 

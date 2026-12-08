@@ -56,7 +56,7 @@ class TokenStorage(ABC):
         raise NotImplementedError
 
 
-class TokenStorageMemory(TokenStorage):
+class TokenStorageMemory1(TokenStorage):
     """
     In-memory refresh token storage.
 

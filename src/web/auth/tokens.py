@@ -26,7 +26,7 @@ def hash_token(token: str) -> str:
     """
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
-
+#Accsess Token
 class AccessToken(BaseModel):
     """
     JWT access token.
@@ -58,7 +58,7 @@ class AccessToken(BaseModel):
     jti: str = Field(default_factory=lambda: secrets.token_urlsafe(32))
 
     scope: list[str] = Field(default_factory=list)
-
+    #создание accees токена
     @classmethod
     def create(
         cls,
@@ -105,7 +105,7 @@ class AccessToken(BaseModel):
             payload.pop("scope", None)
 
         return payload
-
+    # кодирование
     def encode(
         self,
         *,
@@ -117,6 +117,7 @@ class AccessToken(BaseModel):
             algorithm=settings.ALGORITHM,
         )
 
+    # декодирование
     @classmethod
     def decode(
         cls,
@@ -182,7 +183,7 @@ class AccessToken(BaseModel):
     def __bool__(self) -> bool:
         return self.is_valid()
 
-
+# рефрешь токнен
 class RefreshToken(BaseModel):
     """
     Opaque refresh token.
@@ -278,6 +279,7 @@ class RefreshToken(BaseModel):
         return self.is_valid()
 
 
+# пара токенов
 class JWTToken(BaseModel):
     """
     Token pair returned from login endpoint.

@@ -5,11 +5,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from src.web.auth.exceptions import TokenError, TokenNotFoundError
-from src.web.auth.storage import TokenStorage
+from src.old.auth.storage import TokenStorage
 from src.web.auth.tokens import RefreshToken, SubjectType, hash_token
 
 
-class TokenStorageSQLite(TokenStorage):
+class TokenStorageSQLite1(TokenStorage):
     """Store refresh session metadata by hash in a shared SQLite file."""
 
     def __init__(self, path: Path) -> None:

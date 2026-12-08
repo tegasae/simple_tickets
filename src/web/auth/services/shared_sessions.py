@@ -25,7 +25,7 @@ class SharedSessionAuthManager:
     def login(self, *, login_request: LoginRequest) -> dict[str, Any]:
         with self.uow:
             user = self.auth_service.authenticate_user(login_request, for_session=True)
-            scope = AuthManager._resolve_scope(
+            scope = AuthManager.resolve_scope(
                 allowed_scope=user.scope, requested_scope=login_request.scope,
             )
             pair = tokens.JWTToken.create(

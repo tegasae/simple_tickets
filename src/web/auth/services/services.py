@@ -14,7 +14,7 @@ from src.web.auth.models import (
     RefreshRequest,
 )
 from src.web.auth.services.auth_service import AuthServiceAbstract
-from src.web.auth.storage import TokenStorage
+from src.old.auth.storage import TokenStorage
 from src.web.auth.tokens import AccessToken, JWTToken, SubjectType
 from src.web.config import Settings
 
@@ -208,7 +208,7 @@ class AuthManager:
             login_request=login_request
         )
 
-        issued_scope = self._resolve_scope(
+        issued_scope = self.resolve_scope(
             allowed_scope=user_auth.scope,
             requested_scope=login_request.scope,
         )
@@ -300,7 +300,7 @@ class AuthManager:
         )
 
     @staticmethod
-    def _resolve_scope(
+    def resolve_scope(
         *,
         allowed_scope: list[str],
         requested_scope: list[str] | None,
