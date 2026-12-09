@@ -25,7 +25,8 @@ class SharedSessionAuthManager:
     def login(self, *, login_request: LoginRequest) -> dict[str, Any]:
         with self.uow:
             user = self.auth_service.authenticate_user(login_request, for_session=True)
-            scope = AuthManager.resolve_scope(
+
+            scope = self.resolve_scope(
                 allowed_scope=user.scope, requested_scope=login_request.scope,
             )
             pair = tokens.JWTToken.create(
@@ -93,6 +94,66 @@ class SharedSessionAuthManager:
                 self.uow.refresh_sessions.revoke_subject(
                     subject_type=self.subject_type, subject_id=subject_id,
                 )
+
+    @staticmethod
+    def resolve_scope(
+            *,
+            allowed_scope: list[str],
+            requested_scope: list[str] | None,
+    ) -> list[str]:
+        """
+        Resolve requested scopes safely.
+
+        If requested_scope is empty:
+            issue all allowed scopes.
+
+        If requested_scope is provided:
+            all requested scopes must be allowed.
+        """
+        if not requested_scope:
+            return list(allowed_scope)
+
+        allowed = set(allowed_scope)
+        requested = set(requested_scope)
+
+        forbidden = requested - allowed
+
+        if forbidden:
+            raise TokenError(
+                f"Requested forbidden scopes: {sorted(forbidden)}"
+            )
+
+        return list(dict.fromkeys(requested_scope))
+
+    @staticmethod
+    def resolve_scope(
+            *,
+            allowed_scope: list[str],
+            requested_scope: list[str] | None,
+    ) -> list[str]:
+        """
+        Resolve requested scopes safely.
+
+        If requested_scope is empty:
+            issue all allowed scopes.
+
+        If requested_scope is provided:
+            all requested scopes must be allowed.
+        """
+        if not requested_scope:
+            return list(allowed_scope)
+
+        allowed = set(allowed_scope)
+        requested = set(requested_scope)
+
+        forbidden = requested - allowed
+
+        if forbidden:
+            raise TokenError(
+                f"Requested forbidden scopes: {sorted(forbidden)}"
+            )
+
+        return list(dict.fromkeys(requested_scope))
 
     def _get(self, token_hash: str) -> RefreshSession:
         session = self.uow.refresh_sessions.get(token_hash)
