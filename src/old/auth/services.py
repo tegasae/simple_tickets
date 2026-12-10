@@ -15,7 +15,7 @@ from src.web.auth.models import (
 )
 from src.web.auth.services.auth_service import AuthServiceAbstract
 from src.old.auth.storage import TokenStorage
-from src.web.auth.tokens import AccessToken, JWTToken, SubjectType
+from src.web.auth.tokens import AccessToken, TokenPair, SubjectType
 from src.web.config import Settings
 
 
@@ -51,7 +51,7 @@ class TokenService:
         """
         Create new access + refresh token pair.
         """
-        token_pair = JWTToken.create(
+        token_pair = TokenPair.create(
             settings=self.settings,
             subject_id=subject_id,
             subject_type=subject_type,
@@ -83,7 +83,7 @@ class TokenService:
         if not old_refresh_token.is_valid():
             raise TokenError("Invalid refresh token")
 
-        token_pair = JWTToken.create(
+        token_pair = TokenPair.create(
             settings=self.settings,
             username=old_refresh_token.username,
             subject_id=old_refresh_token.subject_id,

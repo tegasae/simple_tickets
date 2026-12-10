@@ -1,0 +1,47 @@
+@startuml
+title Creation and encoding of a token pair
+skinparam shadowing false
+actor "Caller" as C
+participant JWTToken as J
+participant AccessToken as A
+participant RefreshToken as R
+participant "PyJWT (jwt)" as P
+C -> J: create(settings, subject_id, subject_type,\nusername, client_id, scope)
+activate J
+J -> J: normalized_scope = scope or []
+J -> A: create(settings, subject_id, subject_type, scope)
+activate A
+A -> A: utcnow(), calculate exp, generate jti
+A --> J: AccessToken instance
+deactivate A
+J -> R: create(settings, subject_id, subject_type,\nusername, client_id, scope)
+activate R
+R -> R: utcnow(), calculate expires_at,\ngenerate token_id
+R --> J: RefreshToken instance
+deactivate R
+J --> C: JWTToken instance
+deactivate J
+C -> J: encode(settings)
+activate J
+J -> J: utcnow(), normalize exp,\ncalculate expires_in
+J -> A: encode(settings)
+activate A
+A -> A: to_payload()
+A -> A: model_dump(), normalize scope
+A -> P: encode(payload, SECRET_KEY, algorithm)
+activate P
+P --> A: signed JWT string
+deactivate P
+A --> J: signed JWT string
+deactivate A
+J -> R: read token_id
+R --> J: opaque token string
+J -> A: scope_to_str()
+A --> J: space-separated scope
+J --> C: dict(access_token, refresh_token,\ntoken_type="bearer", expires_in, scope)
+deactivate J
+note over C,J
+  The caller is illustrative. No database storage
+  or actual HTTP endpoint is shown in this module.
+end note
+@enduml

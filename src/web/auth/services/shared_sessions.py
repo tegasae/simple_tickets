@@ -3,10 +3,11 @@ from typing import Any
 from src.domain.repositories.refresh_session_repository import RefreshSession, SubjectType
 from src.domain.uow.unit_of_work import UnitOfWork
 from src.web.auth import tokens
-from src.web.auth.exceptions import TokenError, TokenNotFoundError
+from src.web.auth.exceptions import TokenError, TokenNotFoundError, TokenExpiredError
 from src.web.auth.models import LoginRequest, LogoutRequest, RefreshRequest
 from src.web.auth.services.auth_service import AuthServiceAbstract
-from src.web.auth.services.services import AuthManager, TokenService
+
+from src.web.auth.tokens import AccessToken
 from src.web.config import Settings
 
 
@@ -29,7 +30,7 @@ class SharedSessionAuthManager:
             scope = self.resolve_scope(
                 allowed_scope=user.scope, requested_scope=login_request.scope,
             )
-            pair = tokens.JWTToken.create(
+            pair = tokens.TokenPair.create(
                 settings=self.settings, username=user.username, subject_id=user.id,
                 subject_type=self.subject_type, scope=scope,
             )
@@ -58,7 +59,7 @@ class SharedSessionAuthManager:
             ):
                 raise TokenError("Invalid refresh session")
 
-            pair = tokens.JWTToken.create(
+            pair = tokens.TokenPair.create(
                 settings=self.settings, username=session.username, subject_id=session.subject_id,
                 subject_type=session.subject_type, scope=list(session.scope),
             )
@@ -80,7 +81,7 @@ class SharedSessionAuthManager:
             if not logout_request.username or access_token is None:
                 raise TokenError("Refresh token or authenticated username is required")
 
-            principal = TokenService.verify_access_token(access_token, settings=self.settings)
+            principal = self.verify_access_token(access_token, settings=self.settings)
             subject_id = (
                 principal.get_admin_id() if self.subject_type == "admin" else principal.get_user_id()
             )
@@ -125,35 +126,34 @@ class SharedSessionAuthManager:
 
         return list(dict.fromkeys(requested_scope))
 
+
     @staticmethod
-    def resolve_scope(
+    def verify_access_token(
+            token: str,
             *,
-            allowed_scope: list[str],
-            requested_scope: list[str] | None,
-    ) -> list[str]:
+            settings: Settings,
+    ) -> AccessToken:
         """
-        Resolve requested scopes safely.
-
-        If requested_scope is empty:
-            issue all allowed scopes.
-
-        If requested_scope is provided:
-            all requested scopes must be allowed.
+        Verify JWT access token and return decoded AccessToken.
         """
-        if not requested_scope:
-            return list(allowed_scope)
-
-        allowed = set(allowed_scope)
-        requested = set(requested_scope)
-
-        forbidden = requested - allowed
-
-        if forbidden:
-            raise TokenError(
-                f"Requested forbidden scopes: {sorted(forbidden)}"
+        try:
+            access_token = AccessToken.decode(
+                token,
+                settings=settings,
             )
 
-        return list(dict.fromkeys(requested_scope))
+            if not access_token.is_valid():
+                raise TokenExpiredError()
+
+            return access_token
+
+        except TokenError:
+            raise
+
+        except Exception as exc:
+            raise TokenError(
+                "Failed to verify access token"
+            ) from exc
 
     def _get(self, token_hash: str) -> RefreshSession:
         session = self.uow.refresh_sessions.get(token_hash)
@@ -161,7 +161,7 @@ class SharedSessionAuthManager:
             raise TokenNotFoundError()
         return session
 
-    def _encode(self, pair: tokens.JWTToken, session: RefreshSession) -> dict[str, Any]:
+    def _encode(self, pair: tokens.TokenPair, session: RefreshSession) -> dict[str, Any]:
         if session.expires_at <= tokens.utcnow():
             raise TokenError("Invalid refresh session")
         pair.access_token.exp = min(pair.access_token.exp, session.expires_at)

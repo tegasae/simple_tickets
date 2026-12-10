@@ -1,0 +1,363 @@
+0 verbose cli /usr/bin/node /usr/bin/npm
+1 info using npm@9.2.0
+2 info using node@v20.19.2
+3 timing npm:load:whichnode Completed in 1ms
+4 timing config:load:defaults Completed in 2ms
+5 timing config:load:file:/usr/share/nodejs/npm/npmrc Completed in 3ms
+6 timing config:load:builtin Completed in 3ms
+7 timing config:load:cli Completed in 3ms
+8 timing config:load:env Completed in 1ms
+9 timing config:load:file:/home/sae/project/simple_tickets/simple_tickets_frontend_v3/.npmrc Completed in 0ms
+10 timing config:load:project Completed in 3ms
+11 timing config:load:file:/home/sae/.npmrc Completed in 1ms
+12 timing config:load:user Completed in 1ms
+13 timing config:load:file:/etc/npmrc Completed in 0ms
+14 timing config:load:global Completed in 0ms
+15 timing config:load:setEnvs Completed in 1ms
+16 timing config:load Completed in 14ms
+17 timing npm:load:configload Completed in 15ms
+18 timing npm:load:mkdirpcache Completed in 0ms
+19 timing npm:load:mkdirplogs Completed in 0ms
+20 verbose title npm ci
+21 verbose argv "ci" "--cache" ".npm-cache" "--no-audit" "--no-fund"
+22 timing npm:load:setTitle Completed in 1ms
+23 timing config:load:flatten Completed in 4ms
+24 timing npm:load:display Completed in 5ms
+25 verbose logfile logs-max:10 dir:/home/sae/project/simple_tickets/simple_tickets_frontend_v3/.npm-cache/_logs/2026-11-27T12_28_50_495Z-
+26 verbose logfile /home/sae/project/simple_tickets/simple_tickets_frontend_v3/.npm-cache/_logs/2026-11-27T12_28_50_495Z-debug-0.log
+27 timing npm:load:logFile Completed in 9ms
+28 timing npm:load:timers Completed in 0ms
+29 timing npm:load:configScope Completed in 0ms
+30 timing npm:load Completed in 33ms
+31 silly logfile done cleaning log files
+32 timing config:load:flatten Completed in 0ms
+33 timing arborist:ctor Completed in 2ms
+34 timing idealTree:init Completed in 5ms
+35 timing idealTree:userRequests Completed in 0ms
+36 silly idealTree buildDeps
+37 timing idealTree:#root Completed in 0ms
+38 timing idealTree:buildDeps Completed in 2ms
+39 timing idealTree:fixDepFlags Completed in 0ms
+40 warn EBADENGINE Unsupported engine {
+40 warn EBADENGINE   package: 'simple-tickets-frontend-v3@0.1.0',
+40 warn EBADENGINE   required: { node: '24.22.3', npm: '11.19.1' },
+40 warn EBADENGINE   current: { node: 'v20.19.2', npm: '9.2.0' }
+40 warn EBADENGINE }
+41 timing idealTree Completed in 36ms
+42 timing npm-ci:rm Completed in 12ms
+43 timing reify:loadTrees Completed in 14ms
+44 timing reify:diffTrees Completed in 7ms
+45 silly reify moves {}
+46 timing reify:retireShallow Completed in 1ms
+47 timing reify:createSparse Completed in 12ms
+48 timing reify:loadBundles Completed in 0ms
+49 verbose reify failed optional dependency /home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/lightningcss-win32-x64-msvc
+50 silly reify mark deleted [
+50 silly reify   '/home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/lightningcss-win32-x64-msvc'
+50 silly reify ]
+51 verbose reify failed optional dependency /home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/lightningcss-win32-arm64-msvc
+52 silly reify mark deleted [
+52 silly reify   '/home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/lightningcss-win32-arm64-msvc'
+52 silly reify ]
+53 verbose reify failed optional dependency /home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/lightningcss-linux-arm64-musl
+54 silly reify mark deleted [
+54 silly reify   '/home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/lightningcss-linux-arm64-musl'
+54 silly reify ]
+55 verbose reify failed optional dependency /home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/lightningcss-linux-arm64-gnu
+56 silly reify mark deleted [
+56 silly reify   '/home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/lightningcss-linux-arm64-gnu'
+56 silly reify ]
+57 verbose reify failed optional dependency /home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/lightningcss-linux-arm-gnueabihf
+58 silly reify mark deleted [
+58 silly reify   '/home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/lightningcss-linux-arm-gnueabihf'
+58 silly reify ]
+59 verbose reify failed optional dependency /home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/lightningcss-freebsd-x64
+60 silly reify mark deleted [
+60 silly reify   '/home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/lightningcss-freebsd-x64'
+60 silly reify ]
+61 verbose reify failed optional dependency /home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/lightningcss-darwin-x64
+62 silly reify mark deleted [
+62 silly reify   '/home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/lightningcss-darwin-x64'
+62 silly reify ]
+63 verbose reify failed optional dependency /home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/lightningcss-darwin-arm64
+64 silly reify mark deleted [
+64 silly reify   '/home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/lightningcss-darwin-arm64'
+64 silly reify ]
+65 verbose reify failed optional dependency /home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/lightningcss-android-arm64
+66 silly reify mark deleted [
+66 silly reify   '/home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/lightningcss-android-arm64'
+66 silly reify ]
+67 verbose reify failed optional dependency /home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/fsevents
+68 silly reify mark deleted [
+68 silly reify   '/home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/fsevents'
+68 silly reify ]
+69 verbose reify failed optional dependency /home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/@rolldown/binding-win32-x64-msvc
+70 silly reify mark deleted [
+70 silly reify   '/home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/@rolldown/binding-win32-x64-msvc'
+70 silly reify ]
+71 verbose reify failed optional dependency /home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/@rolldown/binding-win32-arm64-msvc
+72 silly reify mark deleted [
+72 silly reify   '/home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/@rolldown/binding-win32-arm64-msvc'
+72 silly reify ]
+73 verbose reify failed optional dependency /home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/@rolldown/binding-wasm32-wasi
+74 silly reify mark deleted [
+74 silly reify   '/home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/@rolldown/binding-wasm32-wasi'
+74 silly reify ]
+75 verbose reify failed optional dependency /home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/@rolldown/binding-wasm32-wasi/node_modules/@emnapi/core
+76 silly reify mark deleted [
+76 silly reify   '/home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/@rolldown/binding-wasm32-wasi/node_modules/@emnapi/core'
+76 silly reify ]
+77 verbose reify failed optional dependency /home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/@rolldown/binding-wasm32-wasi/node_modules/@emnapi/runtime
+78 silly reify mark deleted [
+78 silly reify   '/home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/@rolldown/binding-wasm32-wasi/node_modules/@emnapi/runtime'
+78 silly reify ]
+79 verbose reify failed optional dependency /home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/@napi-rs/wasm-runtime
+80 silly reify mark deleted [
+80 silly reify   '/home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/@napi-rs/wasm-runtime'
+80 silly reify ]
+81 verbose reify failed optional dependency /home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/@rolldown/binding-wasm32-wasi/node_modules/@emnapi/wasi-threads
+82 silly reify mark deleted [
+82 silly reify   '/home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/@rolldown/binding-wasm32-wasi/node_modules/@emnapi/wasi-threads'
+82 silly reify ]
+83 verbose reify failed optional dependency /home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/tslib
+84 silly reify mark deleted [
+84 silly reify   '/home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/tslib'
+84 silly reify ]
+85 verbose reify failed optional dependency /home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/@emnapi/core
+86 silly reify mark deleted [
+86 silly reify   '/home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/@emnapi/core'
+86 silly reify ]
+87 verbose reify failed optional dependency /home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/@emnapi/runtime
+88 silly reify mark deleted [
+88 silly reify   '/home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/@emnapi/runtime'
+88 silly reify ]
+89 verbose reify failed optional dependency /home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/@tybys/wasm-util
+90 silly reify mark deleted [
+90 silly reify   '/home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/@tybys/wasm-util'
+90 silly reify ]
+91 verbose reify failed optional dependency /home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/@emnapi/wasi-threads
+92 silly reify mark deleted [
+92 silly reify   '/home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/@emnapi/wasi-threads'
+92 silly reify ]
+93 verbose reify failed optional dependency /home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/@rolldown/binding-openharmony-arm64
+94 silly reify mark deleted [
+94 silly reify   '/home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/@rolldown/binding-openharmony-arm64'
+94 silly reify ]
+95 verbose reify failed optional dependency /home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/@rolldown/binding-linux-s390x-gnu
+96 silly reify mark deleted [
+96 silly reify   '/home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/@rolldown/binding-linux-s390x-gnu'
+96 silly reify ]
+97 verbose reify failed optional dependency /home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/@rolldown/binding-linux-ppc64-gnu
+98 silly reify mark deleted [
+98 silly reify   '/home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/@rolldown/binding-linux-ppc64-gnu'
+98 silly reify ]
+99 verbose reify failed optional dependency /home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/@rolldown/binding-linux-arm64-musl
+100 silly reify mark deleted [
+100 silly reify   '/home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/@rolldown/binding-linux-arm64-musl'
+100 silly reify ]
+101 verbose reify failed optional dependency /home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/@rolldown/binding-linux-arm64-gnu
+102 silly reify mark deleted [
+102 silly reify   '/home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/@rolldown/binding-linux-arm64-gnu'
+102 silly reify ]
+103 verbose reify failed optional dependency /home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/@rolldown/binding-linux-arm-gnueabihf
+104 silly reify mark deleted [
+104 silly reify   '/home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/@rolldown/binding-linux-arm-gnueabihf'
+104 silly reify ]
+105 verbose reify failed optional dependency /home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/@rolldown/binding-freebsd-x64
+106 silly reify mark deleted [
+106 silly reify   '/home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/@rolldown/binding-freebsd-x64'
+106 silly reify ]
+107 verbose reify failed optional dependency /home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/@rolldown/binding-darwin-x64
+108 silly reify mark deleted [
+108 silly reify   '/home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/@rolldown/binding-darwin-x64'
+108 silly reify ]
+109 verbose reify failed optional dependency /home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/@rolldown/binding-darwin-arm64
+110 silly reify mark deleted [
+110 silly reify   '/home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/@rolldown/binding-darwin-arm64'
+110 silly reify ]
+111 verbose reify failed optional dependency /home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/@rolldown/binding-android-arm64
+112 silly reify mark deleted [
+112 silly reify   '/home/sae/project/simple_tickets/simple_tickets_frontend_v3/node_modules/@rolldown/binding-android-arm64'
+112 silly reify ]
+113 timing reifyNode:node_modules/lightningcss-win32-x64-msvc Completed in 27ms
+114 timing reifyNode:node_modules/lightningcss-win32-arm64-msvc Completed in 27ms
+115 timing reifyNode:node_modules/lightningcss-linux-arm64-musl Completed in 27ms
+116 timing reifyNode:node_modules/lightningcss-linux-arm64-gnu Completed in 27ms
+117 timing reifyNode:node_modules/lightningcss-linux-arm-gnueabihf Completed in 27ms
+118 timing reifyNode:node_modules/lightningcss-freebsd-x64 Completed in 27ms
+119 timing reifyNode:node_modules/lightningcss-darwin-x64 Completed in 28ms
+120 timing reifyNode:node_modules/lightningcss-darwin-arm64 Completed in 28ms
+121 timing reifyNode:node_modules/lightningcss-android-arm64 Completed in 28ms
+122 timing reifyNode:node_modules/fsevents Completed in 28ms
+123 timing reifyNode:node_modules/@rolldown/binding-win32-x64-msvc Completed in 27ms
+124 timing reifyNode:node_modules/@rolldown/binding-win32-arm64-msvc Completed in 27ms
+125 timing reifyNode:node_modules/@rolldown/binding-wasm32-wasi Completed in 27ms
+126 timing reifyNode:node_modules/@rolldown/binding-openharmony-arm64 Completed in 27ms
+127 timing reifyNode:node_modules/@rolldown/binding-linux-s390x-gnu Completed in 27ms
+128 timing reifyNode:node_modules/@rolldown/binding-linux-ppc64-gnu Completed in 27ms
+129 timing reifyNode:node_modules/@rolldown/binding-linux-arm64-musl Completed in 27ms
+130 timing reifyNode:node_modules/@rolldown/binding-linux-arm64-gnu Completed in 27ms
+131 timing reifyNode:node_modules/@rolldown/binding-linux-arm-gnueabihf Completed in 27ms
+132 timing reifyNode:node_modules/@rolldown/binding-freebsd-x64 Completed in 27ms
+133 timing reifyNode:node_modules/@rolldown/binding-darwin-x64 Completed in 27ms
+134 timing reifyNode:node_modules/@rolldown/binding-darwin-arm64 Completed in 27ms
+135 timing reifyNode:node_modules/@rolldown/binding-android-arm64 Completed in 27ms
+136 silly tarball no local data for vite@https://registry.npmjs.org/vite/-/vite-8.1.5.tgz. Extracting by manifest.
+137 silly tarball no local data for tslib@https://registry.npmjs.org/tslib/-/tslib-2.8.1.tgz. Extracting by manifest.
+138 silly tarball no local data for tinyglobby@https://registry.npmjs.org/tinyglobby/-/tinyglobby-0.2.17.tgz. Extracting by manifest.
+139 silly tarball no local data for source-map-js@https://registry.npmjs.org/source-map-js/-/source-map-js-1.2.1.tgz. Extracting by manifest.
+140 silly tarball no local data for scheduler@https://registry.npmjs.org/scheduler/-/scheduler-0.27.0.tgz. Extracting by manifest.
+141 silly tarball no local data for rolldown@https://registry.npmjs.org/rolldown/-/rolldown-1.1.5.tgz. Extracting by manifest.
+142 silly tarball no local data for react-dom@https://registry.npmjs.org/react-dom/-/react-dom-19.2.8.tgz. Extracting by manifest.
+143 silly tarball no local data for react@https://registry.npmjs.org/react/-/react-19.2.8.tgz. Extracting by manifest.
+144 silly tarball no local data for postcss@https://registry.npmjs.org/postcss/-/postcss-8.5.24.tgz. Extracting by manifest.
+145 silly tarball no local data for picomatch@https://registry.npmjs.org/picomatch/-/picomatch-4.0.5.tgz. Extracting by manifest.
+146 silly tarball no local data for picocolors@https://registry.npmjs.org/picocolors/-/picocolors-1.1.1.tgz. Extracting by manifest.
+147 silly tarball no local data for nanoid@https://registry.npmjs.org/nanoid/-/nanoid-3.3.16.tgz. Extracting by manifest.
+148 silly tarball no local data for lightningcss-linux-x64-musl@https://registry.npmjs.org/lightningcss-linux-x64-musl/-/lightningcss-linux-x64-musl-1.33.0.tgz. Extracting by manifest.
+149 silly tarball no local data for lightningcss-linux-x64-gnu@https://registry.npmjs.org/lightningcss-linux-x64-gnu/-/lightningcss-linux-x64-gnu-1.33.0.tgz. Extracting by manifest.
+150 silly tarball no local data for lightningcss@https://registry.npmjs.org/lightningcss/-/lightningcss-1.33.0.tgz. Extracting by manifest.
+151 silly tarball no local data for fdir@https://registry.npmjs.org/fdir/-/fdir-6.5.0.tgz. Extracting by manifest.
+152 silly tarball no local data for detect-libc@https://registry.npmjs.org/detect-libc/-/detect-libc-2.1.2.tgz. Extracting by manifest.
+153 silly tarball no local data for @vitejs/plugin-react@https://registry.npmjs.org/@vitejs/plugin-react/-/plugin-react-6.0.4.tgz. Extracting by manifest.
+154 silly tarball no local data for @tybys/wasm-util@https://registry.npmjs.org/@tybys/wasm-util/-/wasm-util-0.10.3.tgz. Extracting by manifest.
+155 silly tarball no local data for @rolldown/pluginutils@https://registry.npmjs.org/@rolldown/pluginutils/-/pluginutils-1.0.1.tgz. Extracting by manifest.
+156 silly tarball no local data for @rolldown/binding-linux-x64-musl@https://registry.npmjs.org/@rolldown/binding-linux-x64-musl/-/binding-linux-x64-musl-1.1.5.tgz. Extracting by manifest.
+157 silly tarball no local data for @rolldown/binding-linux-x64-gnu@https://registry.npmjs.org/@rolldown/binding-linux-x64-gnu/-/binding-linux-x64-gnu-1.1.5.tgz. Extracting by manifest.
+158 silly tarball no local data for @oxc-project/types@https://registry.npmjs.org/@oxc-project/types/-/types-0.139.0.tgz. Extracting by manifest.
+159 silly tarball no local data for @napi-rs/wasm-runtime@https://registry.npmjs.org/@napi-rs/wasm-runtime/-/wasm-runtime-1.2.0.tgz. Extracting by manifest.
+160 silly tarball no local data for @emnapi/wasi-threads@https://registry.npmjs.org/@emnapi/wasi-threads/-/wasi-threads-2.0.1.tgz. Extracting by manifest.
+161 silly tarball no local data for @emnapi/runtime@https://registry.npmjs.org/@emnapi/runtime/-/runtime-2.0.0-alpha.3.tgz. Extracting by manifest.
+162 silly tarball no local data for @emnapi/core@https://registry.npmjs.org/@emnapi/core/-/core-2.0.0-alpha.3.tgz. Extracting by manifest.
+163 silly tarball no local data for @emnapi/wasi-threads@https://registry.npmjs.org/@emnapi/wasi-threads/-/wasi-threads-1.2.2.tgz. Extracting by manifest.
+164 silly tarball no local data for @emnapi/runtime@https://registry.npmjs.org/@emnapi/runtime/-/runtime-1.11.1.tgz. Extracting by manifest.
+165 silly tarball no local data for @emnapi/core@https://registry.npmjs.org/@emnapi/core/-/core-1.11.1.tgz. Extracting by manifest.
+166 http fetch GET 200 https://registry.npmjs.org/fdir/-/fdir-6.5.0.tgz 2434ms (cache miss)
+167 timing reifyNode:node_modules/fdir Completed in 2532ms
+168 http fetch GET 200 https://registry.npmjs.org/@rolldown/pluginutils/-/pluginutils-1.0.1.tgz 2439ms (cache miss)
+169 timing reifyNode:node_modules/@rolldown/pluginutils Completed in 2538ms
+170 http fetch GET 200 https://registry.npmjs.org/@oxc-project/types/-/types-0.139.0.tgz 2435ms (cache miss)
+171 timing reifyNode:node_modules/@oxc-project/types Completed in 2539ms
+172 http fetch GET 200 https://registry.npmjs.org/@emnapi/wasi-threads/-/wasi-threads-2.0.1.tgz 2429ms (cache miss)
+173 timing reifyNode:node_modules/@emnapi/wasi-threads Completed in 2544ms
+174 http fetch GET 200 https://registry.npmjs.org/tinyglobby/-/tinyglobby-0.2.17.tgz 2490ms (cache miss)
+175 timing reifyNode:node_modules/tinyglobby Completed in 2562ms
+176 http fetch GET 200 https://registry.npmjs.org/detect-libc/-/detect-libc-2.1.2.tgz 2465ms (cache miss)
+177 timing reifyNode:node_modules/detect-libc Completed in 2560ms
+178 http fetch GET 200 https://registry.npmjs.org/picocolors/-/picocolors-1.1.1.tgz 2582ms (cache miss)
+179 timing reifyNode:node_modules/picocolors Completed in 2669ms
+180 http fetch GET 200 https://registry.npmjs.org/@vitejs/plugin-react/-/plugin-react-6.0.4.tgz 2627ms (cache miss)
+181 timing reifyNode:node_modules/@vitejs/plugin-react Completed in 2723ms
+182 http fetch GET 200 https://registry.npmjs.org/scheduler/-/scheduler-0.27.0.tgz 2661ms (cache miss)
+183 timing reifyNode:node_modules/scheduler Completed in 2735ms
+184 http fetch GET 200 https://registry.npmjs.org/tslib/-/tslib-2.8.1.tgz 2696ms (cache miss)
+185 timing reifyNode:node_modules/tslib Completed in 2766ms
+186 http fetch GET 200 https://registry.npmjs.org/nanoid/-/nanoid-3.3.16.tgz 2814ms (cache miss)
+187 http fetch GET 200 https://registry.npmjs.org/source-map-js/-/source-map-js-1.2.1.tgz 2855ms (cache miss)
+188 timing reifyNode:node_modules/source-map-js Completed in 2927ms
+189 http fetch GET 200 https://registry.npmjs.org/picomatch/-/picomatch-4.0.5.tgz 2842ms (cache miss)
+190 timing reifyNode:node_modules/picomatch Completed in 2928ms
+191 http fetch GET 200 https://registry.npmjs.org/@emnapi/runtime/-/runtime-2.0.0-alpha.3.tgz 2825ms (cache miss)
+192 timing reifyNode:node_modules/@emnapi/runtime Completed in 2943ms
+193 timing reifyNode:node_modules/nanoid Completed in 2945ms
+194 http fetch GET 200 https://registry.npmjs.org/@emnapi/wasi-threads/-/wasi-threads-1.2.2.tgz 2847ms (cache miss)
+195 timing reifyNode:node_modules/@rolldown/binding-wasm32-wasi/node_modules/@emnapi/wasi-threads Completed in 2994ms
+196 http fetch GET 200 https://registry.npmjs.org/react/-/react-19.2.8.tgz 3030ms (cache miss)
+197 timing reifyNode:node_modules/react Completed in 3113ms
+198 http fetch GET 200 https://registry.npmjs.org/@emnapi/runtime/-/runtime-1.11.1.tgz 3143ms (cache miss)
+199 timing reifyNode:node_modules/@rolldown/binding-wasm32-wasi/node_modules/@emnapi/runtime Completed in 3296ms
+200 http fetch GET 200 https://registry.npmjs.org/lightningcss/-/lightningcss-1.33.0.tgz 3363ms (cache miss)
+201 timing reifyNode:node_modules/lightningcss Completed in 3457ms
+202 http fetch GET 200 https://registry.npmjs.org/@emnapi/core/-/core-2.0.0-alpha.3.tgz 3399ms (cache miss)
+203 timing reifyNode:node_modules/@emnapi/core Completed in 3528ms
+204 http fetch GET 200 https://registry.npmjs.org/postcss/-/postcss-8.5.24.tgz 3482ms (cache miss)
+205 timing reifyNode:node_modules/postcss Completed in 3567ms
+206 http fetch GET 200 https://registry.npmjs.org/@tybys/wasm-util/-/wasm-util-0.10.3.tgz 3565ms (cache miss)
+207 timing reifyNode:node_modules/@tybys/wasm-util Completed in 3662ms
+208 http fetch GET 200 https://registry.npmjs.org/rolldown/-/rolldown-1.1.5.tgz 3627ms (cache miss)
+209 timing reifyNode:node_modules/rolldown Completed in 3711ms
+210 http fetch GET 200 https://registry.npmjs.org/@emnapi/core/-/core-1.11.1.tgz 3595ms (cache miss)
+211 timing reifyNode:node_modules/@rolldown/binding-wasm32-wasi/node_modules/@emnapi/core Completed in 3734ms
+212 http fetch GET 200 https://registry.npmjs.org/vite/-/vite-8.1.5.tgz 3797ms (cache miss)
+213 timing reifyNode:node_modules/vite Completed in 3860ms
+214 http fetch GET 200 https://registry.npmjs.org/react-dom/-/react-dom-19.2.8.tgz 5272ms (cache miss)
+215 timing reifyNode:node_modules/react-dom Completed in 5354ms
+216 http fetch GET 200 https://registry.npmjs.org/@napi-rs/wasm-runtime/-/wasm-runtime-1.2.0.tgz 5953ms (cache miss)
+217 timing reifyNode:node_modules/@napi-rs/wasm-runtime Completed in 6066ms
+218 http fetch GET 200 https://registry.npmjs.org/@rolldown/binding-linux-x64-musl/-/binding-linux-x64-musl-1.1.5.tgz 8665ms (cache miss)
+219 timing reifyNode:node_modules/@rolldown/binding-linux-x64-musl Completed in 8765ms
+220 http fetch GET 200 https://registry.npmjs.org/lightningcss-linux-x64-gnu/-/lightningcss-linux-x64-gnu-1.33.0.tgz 11412ms (cache miss)
+221 timing reifyNode:node_modules/lightningcss-linux-x64-gnu Completed in 11505ms
+222 http fetch GET 200 https://registry.npmjs.org/lightningcss-linux-x64-musl/-/lightningcss-linux-x64-musl-1.33.0.tgz 12438ms (cache miss)
+223 timing reifyNode:node_modules/lightningcss-linux-x64-musl Completed in 12528ms
+224 http fetch GET 200 https://registry.npmjs.org/@rolldown/binding-linux-x64-gnu/-/binding-linux-x64-gnu-1.1.5.tgz 14751ms (cache miss)
+225 timing reifyNode:node_modules/@rolldown/binding-linux-x64-gnu Completed in 14852ms
+226 timing reify:unpack Completed in 14855ms
+227 timing reify:unretire Completed in 0ms
+228 timing build:queue Completed in 4ms
+229 timing build:link:node_modules/nanoid Completed in 4ms
+230 timing build:link:node_modules/rolldown Completed in 3ms
+231 timing build:link:node_modules/vite Completed in 3ms
+232 timing build:link Completed in 4ms
+233 timing build:deps Completed in 9ms
+234 timing build Completed in 9ms
+235 timing reify:build Completed in 10ms
+236 timing reify:trash Completed in 26ms
+237 timing reify Completed in 14957ms
+238 silly ADD node_modules/vite
+239 silly ADD
+240 silly ADD node_modules/tinyglobby
+241 silly ADD node_modules/source-map-js
+242 silly ADD node_modules/scheduler
+243 silly ADD node_modules/rolldown
+244 silly ADD node_modules/react-dom
+245 silly ADD node_modules/react
+246 silly ADD node_modules/postcss
+247 silly ADD node_modules/picomatch
+248 silly ADD node_modules/picocolors
+249 silly ADD node_modules/nanoid
+250 silly ADD
+251 silly ADD
+252 silly ADD node_modules/lightningcss-linux-x64-musl
+253 silly ADD node_modules/lightningcss-linux-x64-gnu
+254 silly ADD
+255 silly ADD
+256 silly ADD
+257 silly ADD
+258 silly ADD
+259 silly ADD
+260 silly ADD
+261 silly ADD node_modules/lightningcss
+262 silly ADD
+263 silly ADD node_modules/fdir
+264 silly ADD node_modules/detect-libc
+265 silly ADD node_modules/@vitejs/plugin-react
+266 silly ADD
+267 silly ADD node_modules/@rolldown/pluginutils
+268 silly ADD
+269 silly ADD
+270 silly ADD
+271 silly ADD node_modules/@emnapi/wasi-threads
+272 silly ADD node_modules/@emnapi/runtime
+273 silly ADD node_modules/@emnapi/core
+274 silly ADD
+275 silly ADD node_modules/@rolldown/binding-linux-x64-musl
+276 silly ADD node_modules/@rolldown/binding-linux-x64-gnu
+277 silly ADD
+278 silly ADD
+279 silly ADD
+280 silly ADD
+281 silly ADD
+282 silly ADD
+283 silly ADD
+284 silly ADD
+285 silly ADD
+286 silly ADD node_modules/@oxc-project/types
+287 silly ADD
+288 silly ADD
+289 silly ADD
+290 silly ADD
+291 timing command:ci Completed in 15106ms
+292 verbose exit 0
+293 timing npm Completed in 15165ms
+294 info ok

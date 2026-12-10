@@ -1,0 +1,45 @@
+@startuml
+title Decoding and validation of a JWT access token
+skinparam shadowing false
+actor Caller as C
+participant AccessToken as A
+participant "PyJWT (jwt)" as P
+participant "Pydantic model validation" as V
+C -> A: decode(token, settings)
+activate A
+A -> P: decode(token, SECRET_KEY, algorithms,\naudience, issuer)
+activate P
+alt ExpiredSignatureError
+  P --> A: ExpiredSignatureError
+  A --> C: raise TokenError("Token has expired")
+else InvalidTokenError
+  P --> A: InvalidTokenError
+  A --> C: raise TokenError("Invalid token: ...")
+else Successful JWT verification
+  P --> A: payload (dict)
+  A -> A: check payload.get("token_type")
+  alt token_type is not "access"
+    A --> C: raise TokenError("Invalid token type")
+  else token_type is "access"
+    opt scope exists in payload
+      A -> A: scope_from_str(payload.get("scope"))
+    end
+    A -> V: cls(**payload)
+    activate V
+    alt ValidationError
+      V --> A: ValidationError
+      A --> C: raise TokenError("Invalid token payload: ...")
+    else Valid model data
+      V --> A: AccessToken instance
+      A --> C: AccessToken instance
+    end
+    deactivate V
+  end
+end
+deactivate P
+deactivate A
+note over C,A
+  decode() does not call is_valid() explicitly.
+  Only exceptions caught by the provided code are shown.
+end note
+@enduml
