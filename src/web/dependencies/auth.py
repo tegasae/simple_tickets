@@ -12,7 +12,7 @@ from src.web.auth.services.auth_service import (
     AdminAuthService,
     UserAuthService,
 )
-from src.web.auth.services.services import TokenService
+
 from src.web.auth.services.shared_sessions import SharedSessionAuthManager
 from src.web.auth.tokens import AccessToken
 from src.web.config import Settings
@@ -122,7 +122,7 @@ def get_current_admin(
     settings: Settings = Depends(get_settings),
     uow: UnitOfWork = Depends(get_uow),
 ) -> None:
-    access_token = TokenService.verify_access_token(
+    access_token = SharedSessionAuthManager.verify_access_token(
         token,
         settings=settings,
     )
@@ -145,7 +145,7 @@ def get_current_user(
     settings: Settings = Depends(get_settings),
     uow: UnitOfWork = Depends(get_uow),
 ) -> None:
-    access_token = TokenService.verify_access_token(
+    access_token = SharedSessionAuthManager.verify_access_token(
         token,
         settings=settings,
     )

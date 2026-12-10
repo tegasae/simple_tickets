@@ -1,0 +1,42 @@
+@startuml
+title RefreshToken — lifecycle of used/revoked flags
+skinparam shadowing false
+state "Unused, not revoked" as Fresh
+state "Used, not revoked" as Used
+state "Unused, revoked" as Revoked
+state "Used and revoked" as Both
+[*] --> Fresh : create()
+Fresh --> Used : mark_used()
+Fresh --> Revoked : revoke()
+Used --> Both : revoke()
+Revoked --> Both : mark_used()
+Used --> Used : mark_used()
+Revoked --> Revoked : revoke()
+Both --> Both : mark_used() or revoke()
+note right of Fresh
+  used = False, revoked = False
+  is_valid() is True only if:
+  subject_id > 0
+  username is non-empty
+  expires_at > utcnow()
+end note
+note right of Both
+  used = True, revoked = True
+  is_valid() = False
+end note
+note bottom of Used
+  used = True, revoked = False
+  is_valid() = False
+end note
+note bottom of Revoked
+  used = False, revoked = True
+  is_valid() = False
+end note
+legend bottom
+  mark_used(): used=True, last_used_at=utcnow(), use_count += 1
+  revoke(): revoked=True
+  Expiration is an independent time-based condition, not a flag.
+  These transitions model the methods, not direct field assignments.
+  The methods do not prevent repeated use or revocation.
+endlegend
+@enduml

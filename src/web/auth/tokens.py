@@ -280,7 +280,7 @@ class RefreshToken(BaseModel):
 
 
 # пара токенов
-class JWTToken(BaseModel):
+class TokenPair(BaseModel):
     """
     Token pair returned from login endpoint.
 
