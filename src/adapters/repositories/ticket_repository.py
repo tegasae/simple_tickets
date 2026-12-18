@@ -17,6 +17,7 @@ from src.domain.exceptions import ItemNotFoundError
 from src.domain.repositories.ticket_repository import TicketRepository
 
 from src.domain.statuses.ticket_status_record import TicketStatusRecord
+from src.domain.statuses.work_time import WorkStatus
 from src.domain.ticket import Ticket
 from src.domain.ticket_components import Comment
 
@@ -122,6 +123,21 @@ class TicketRepositorySQLite(TicketRepository, BaseRepository):
             raise ItemNotFoundError(f"Ticket {ticket_id}")
 
         return self._load_ticket(row)
+
+    def get_work_history(self, ticket_id: int) -> list[WorkStatus]:
+        rows = self._get_many(
+            TicketStatusGateway.SELECT_WORK_HISTORY_BY_TICKET_ID,
+            TicketMapper.WORK_HISTORY_FIELDS,
+            {"ticket_id": ticket_id},
+        )
+        if not rows:
+            raise ItemNotFoundError(f"Ticket {ticket_id}")
+
+        return [
+            TicketMapper.row_to_work_history_entry(row)
+            for row in rows
+            if row["status"] is not None
+        ]
 
     def get_by_user_ticket_id(
             self,

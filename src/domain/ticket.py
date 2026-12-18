@@ -18,6 +18,7 @@ from src.domain.statuses.rules.ticket_status_transition import (
 )
 from src.domain.statuses.ticket_status import TicketStatus
 from src.domain.statuses.ticket_status_record import TicketStatusRecord
+from src.domain.statuses.work_time import working_time_by_executor
 from src.domain.ticket_components import Comment, TicketUrgency, create_comment
 from src.domain.value_objects import CommonComment, Description, Empty, TextOfTicket
 
@@ -537,43 +538,9 @@ class Ticket:
     # ==================================================================
 
     def working_time(self) -> int:
-        """Return total working time in seconds.
-
-        Status records with rule.tracks_work_time=True contribute time.
-        Their duration is taken from an explicit positive duration,
-        an explicit actual start/finish interval, or the elapsed workflow
-        interval to the next status (or now for a current work record).
-        """
-        total_seconds = 0
-        now = datetime.now(UTC)
-
-        for index, record in enumerate(self.statuses):
-            if not record.rule.tracks_work_time:
-                continue
-
-            if record.duration:
-                total_seconds += int(record.duration.total_seconds())
-                continue
-
-            if (
-                    record.actual_started_at is not None
-                    and record.actual_finished_at is not None
-            ):
-                total_seconds += int(
-                    (
-                            record.actual_finished_at - record.actual_started_at
-                    ).total_seconds()
-                )
-                continue
-
-            if index + 1 < len(self.statuses):
-                finish_at = self.statuses[index + 1].date_created
-            else:
-                finish_at = now
-
-            total_seconds += int((finish_at - record.date_created).total_seconds())
-
-        return total_seconds
+        """Return total working time in seconds."""
+        durations = working_time_by_executor(self.statuses, now=datetime.now(UTC))
+        return sum(durations.values())
 
     # ==================================================================
     # Workflow commands
