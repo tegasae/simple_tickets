@@ -1,0 +1,116 @@
+classDiagram
+    direction TB
+
+    class BaseModel {
+        <<Pydantic>>
+    }
+
+    class AccessToken {
+        +str sub
+        +SubjectType subject_type
+        +AccessTokenType token_type
+        +datetime exp
+        +datetime iat
+        +str iss
+        +str aud
+        +str jti
+        +list~str~ scope
+        +create(settings, subject_id, subject_type, scope) AccessToken$
+        +scope_to_str() str
+        +scope_from_str(value) list~str~$
+        +to_payload() dict
+        +encode(settings) str
+        +decode(token, settings) AccessToken$
+        +is_valid() bool
+        +get_admin_id() int
+        +get_user_id() int
+        +__bool__() bool
+    }
+
+    class RefreshToken {
+        +str token_id
+        +Optional~str~ stored_hash
+        +int subject_id
+        +SubjectType subject_type
+        +str username
+        +datetime created_at
+        +datetime expires_at
+        +bool used
+        +bool revoked
+        +Optional~datetime~ last_used_at
+        +int use_count
+        +str client_id
+        +list~str~ scope
+        +str token_hash
+        +create(settings, subject_id, subject_type, username, client_id, scope) RefreshToken$
+        +mark_used() None
+        +revoke() None
+        +is_valid() bool
+        +__bool__() bool
+    }
+
+    class JWTToken {
+        +AccessToken access_token
+        +RefreshToken refresh_token
+        +create(settings, subject_id, subject_type, username, client_id, scope) JWTToken$
+        +encode(settings) dict
+        +is_valid() bool
+        +__bool__() bool
+    }
+
+    class Settings {
+        +ACCESS_TOKEN_EXPIRE_MINUTES
+        +REFRESH_TOKEN_EXPIRE_DAYS
+        +JWT_ISSUER
+        +JWT_AUDIENCE
+        +SECRET_KEY
+        +ALGORITHM
+    }
+
+    class SubjectType {
+        <<datatype>>
+        admin
+        user
+    }
+
+    class AccessTokenType {
+        <<datatype>>
+        access
+    }
+
+    class TokenError {
+        <<exception>>
+    }
+
+    class TokenModule {
+        <<module>>
+        +utcnow() datetime
+        +hash_token(token) str
+    }
+
+    class PyJWT {
+        <<library>>
+        +encode() str
+        +decode() dict
+    }
+
+    BaseModel <|-- AccessToken
+    BaseModel <|-- RefreshToken
+    BaseModel <|-- JWTToken
+
+    JWTToken --> "1" AccessToken : access_token
+    JWTToken --> "1" RefreshToken : refresh_token
+
+    AccessToken ..> Settings
+    RefreshToken ..> Settings
+    JWTToken ..> Settings
+
+    AccessToken ..> SubjectType
+    RefreshToken ..> SubjectType
+    AccessToken ..> AccessTokenType
+
+    AccessToken ..> TokenError : raises
+    AccessToken ..> PyJWT
+    AccessToken ..> TokenModule : utcnow
+    RefreshToken ..> TokenModule : utcnow, hash_token
+    JWTToken ..> TokenModule : utcnow

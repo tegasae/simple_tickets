@@ -13,7 +13,7 @@ import pytest
 
 from conftest import transaction
 from src.domain.employee import User
-from src.web.auth.storage_sqlite import TokenStorageSQLite
+from src.old.auth.storage_sqlite import TokenStorageSQLite
 from src.web.auth.tokens import RefreshToken
 from src.web.config import Settings
 
