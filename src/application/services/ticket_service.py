@@ -948,34 +948,55 @@ class TicketApplicationService:
     # ==================================================================
 
     def execute(
-        self,
-        *,
-        ticket_dto: TicketDTO,
+            self,
+            *,
+            ticket_dto: TicketDTO,
     ) -> TicketResponseDTO:
-        """
-        READY_FOR_REVIEW -> EXECUTED.
-
-        Requires TICKET_EXECUTED.
-        """
-
+        """Confirm completed work if an execution permission covers this ticket."""
         with self.uow:
-            actor = self.actor.require_actor_admin(
+            actor_admin = self.actor.require_actor_admin_any(
                 actor_admin_id=ticket_dto.actor_admin_id,
-                permission=AdminPermission.TICKET_EXECUTED,
+                permissions=(
+                    AdminPermission.TICKET_EXECUTED,
+                    AdminPermission.TICKET_EXECUTED_OWN,
+                    AdminPermission.TICKET_EXECUTED_DEPARTMENT,
+                ),
             )
 
-            ticket = self._get_ticket(
-                ticket_dto.ticket_id,
+            ticket = self._get_ticket(ticket_dto.ticket_id)
+            actor_id = actor_admin.employee_id
+
+            allowed = (
+                    self.actor.has_admin_permission(
+                        actor_admin_id=actor_id,
+                        permission=AdminPermission.TICKET_EXECUTED,
+                    )
+                    or (
+                            actor_admin.department_id > 0
+                            and actor_admin.department_id == ticket.department_id
+                            and self.actor.has_admin_permission(
+                        actor_admin_id=actor_id,
+                        permission=AdminPermission.TICKET_EXECUTED_DEPARTMENT,
+                    )
+                    )
+                    or (
+                            self.actor.has_admin_permission(
+                                actor_admin_id=actor_id,
+                                permission=AdminPermission.TICKET_EXECUTED_OWN,
+                            )
+                            and actor_id == ticket.current_executor_id()
+                    )
             )
 
-            ticket_user = self._load_linked_ticket_user(
-                ticket=ticket,
-            )
+            if not allowed:
+                raise PermissionError("Subject lacks permission to execute this ticket")
+
+            ticket_user = self._load_linked_ticket_user(ticket=ticket)
 
             self.ticket_service.execute(
                 ticket=ticket,
                 ticket_user=ticket_user,
-                actor_employee_id=actor.employee_id,
+                actor_employee_id=actor_id,
                 comment=ticket_dto.comment,
             )
 

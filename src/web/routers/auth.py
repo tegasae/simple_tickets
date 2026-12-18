@@ -1,7 +1,7 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer, OAuth2PasswordRequestForm
 
-from src.domain.account import Account
+
 from src.web.auth.models import RefreshRequest, LogoutRequest, LoginRequest
 from src.web.auth.services.shared_sessions import SharedSessionAuthManager
 
@@ -11,32 +11,6 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 logout_bearer = HTTPBearer(auto_error=False)
 
 
-def _verify_account_password(entity, plain_password: str) -> None:
-    account = getattr(entity, "account", None)
-
-    if not isinstance(account, Account):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid login or password",
-        )
-
-    if not entity.enabled:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Employee is disabled",
-        )
-
-    if not account.enabled:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Account is disabled",
-        )
-
-    if not account.verify_password(plain_password):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid login or password",
-        )
 
 
 #@router.post("/admin/login", response_model=None)

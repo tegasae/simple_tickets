@@ -59,7 +59,7 @@ def test_comment_created_by_staff_preserves_actual_author(world):
 @pytest.mark.parametrize("backend", ["memory", "sqlite"])
 def test_refresh_is_bound_to_same_subject_after_login_is_reassigned(world, tmp_path, backend):
     if backend == "sqlite":
-        from src.web.auth.storage_sqlite import TokenStorageSQLite
+        from src.old.auth.storage_sqlite import TokenStorageSQLite
         world.client.app.state.refresh_token_storage = TokenStorageSQLite(tmp_path / "synthetic-refresh.sqlite3")
         login = world.client.post("/auth/user/login", data={
             "username": world.user_login, "password": world.password,

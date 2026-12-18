@@ -13,6 +13,13 @@ class EmployeeActorHelper:
 
         self._admins: dict[int, Admin] = {}
         self._users: dict[int, User] = {}
+        self.authorizer_admin=Authorizer(
+            self.uow.roles_admin
+        )
+
+        self.authorizer_user = Authorizer(
+            self.uow.roles_user
+        )
 
     # ==============================================================
     # Admin
@@ -28,9 +35,7 @@ class EmployeeActorHelper:
             actor_admin_id=actor_admin_id,
         )
 
-        Authorizer(
-            self.uow.roles_admin
-        ).require(
+        self.authorizer_admin.require(
             actor,
             permission,
         )
@@ -52,15 +57,12 @@ class EmployeeActorHelper:
             actor_admin_id=actor_admin_id,
         )
 
-        authorizer = Authorizer(
-            self.uow.roles_admin
-        )
 
         last_error: PermissionError | None = None
 
         for permission in permissions:
             try:
-                authorizer.require(
+                self.authorizer_admin.require(
                     actor,
                     permission,
                 )
@@ -88,12 +90,10 @@ class EmployeeActorHelper:
             actor_admin_id=actor_admin_id,
         )
 
-        authorizer = Authorizer(
-            self.uow.roles_admin
-        )
+
 
         for permission in permissions:
-            authorizer.require(
+            self.authorizer_admin.require(
                 actor,
                 permission,
             )
@@ -111,9 +111,7 @@ class EmployeeActorHelper:
         )
 
         try:
-            Authorizer(
-                self.uow.roles_admin
-            ).require(
+            self.authorizer_admin.require(
                 actor,
                 permission,
             )
@@ -136,10 +134,7 @@ class EmployeeActorHelper:
         actor = self._get_user(
             actor_user_id=actor_user_id,
         )
-
-        Authorizer(
-            self.uow.roles_user
-        ).require(
+        self.authorizer_user.require(
             actor,
             permission,
         )
@@ -161,15 +156,13 @@ class EmployeeActorHelper:
             actor_user_id=actor_user_id,
         )
 
-        authorizer = Authorizer(
-            self.uow.roles_user
-        )
+
 
         last_error: PermissionError | None = None
 
         for permission in permissions:
             try:
-                authorizer.require(
+                self.authorizer_user.require(
                     actor,
                     permission,
                 )
@@ -197,12 +190,10 @@ class EmployeeActorHelper:
             actor_user_id=actor_user_id,
         )
 
-        authorizer = Authorizer(
-            self.uow.roles_user
-        )
+
 
         for permission in permissions:
-            authorizer.require(
+            self.authorizer_user.require(
                 actor,
                 permission,
             )
@@ -220,9 +211,7 @@ class EmployeeActorHelper:
         )
 
         try:
-            Authorizer(
-                self.uow.roles_user
-            ).require(
+            self.authorizer_user.require(
                 actor,
                 permission,
             )
