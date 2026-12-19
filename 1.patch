@@ -1,0 +1,180 @@
+diff --git a/src/web/main.py b/src/web/main.py
+index 60d35eb71cd0227f7dc4e4b2a1e4b7684bae8717..91ae999bc259636582ba5ccd5fafba0068df1494 100644
+--- a/src/web/main.py
++++ b/src/web/main.py
+@@ -30,6 +30,7 @@ from src.web.routers.user.tickets import router as user_ticket_router
+ from src.web.routers.admin.users import router as admin_users_router
+ from src.web.routers.admin.tickets import router as admin_tickets_router
+ from src.web.routers.admin.roles import router as admin_roles_router
++from src.web.routers.admin.reports import router as reports_router
+
+ from src.web.config import Settings
+
+@@ -49,6 +50,7 @@ def create_app() -> FastAPI:
+     app1.include_router(admin_tickets_router)
+     app1.include_router(admin_departments_router)
+     app1.include_router(admin_roles_router)
++    app1.include_router(reports_router)
+     registry = ExceptionHandlerRegistry(
+         app1,
+         log_error=True,
+diff --git a/src/web/models/reports.py b/src/web/models/reports.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..0098207f0232eb391e0da677036abb87dfb7ca3e
+--- /dev/null
++++ b/src/web/models/reports.py
+@@ -0,0 +1,8 @@
++from pydantic import Field
++
++from src.web.models.base_response import BaseResponse
++
++
++class ExecutorWorkDurationResponse(BaseResponse):
++    executor_id: int
++    duration: int = Field(description="Total working time in seconds")
+diff --git a/src/web/routers/admin/reports.py b/src/web/routers/admin/reports.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..857ec6aadffc11e096b29f2261a66b4015a6927b
+--- /dev/null
++++ b/src/web/routers/admin/reports.py
+@@ -0,0 +1,32 @@
++from typing import Annotated
++
++from fastapi import APIRouter, Depends, Query
++
++from src.application.dto.ticket_dto import TicketDTO
++from src.application.factory import ApplicationServiceFactory
++from src.web.dependencies.auth import get_current_admin, get_employee_id_from_request
++from src.web.dependencies.services import get_application_service_factory
++from src.web.models.reports import ExecutorWorkDurationResponse
++
++
++router = APIRouter(
++    prefix="/reports",
++    tags=["reports"],
++    dependencies=[Depends(get_current_admin)],
++)
++
++
++@router.get(
++    "",
++    response_model=list[ExecutorWorkDurationResponse],
++    summary="Get ticket working time by executor",
++)
++def get_ticket_executor_work_report(
++    ticket_id: Annotated[int, Query(gt=0, description="Internal ticket ID")],
++    actor_admin_id: int = Depends(get_employee_id_from_request),
++    asf: ApplicationServiceFactory = Depends(get_application_service_factory),
++) -> list[ExecutorWorkDurationResponse]:
++    report = asf.ticket_report_service().get_work_by_executor(
++        ticket_dto=TicketDTO(actor_admin_id=actor_admin_id, ticket_id=ticket_id),
++    )
++    return ExecutorWorkDurationResponse.from_dtos(report)
+diff --git a/tests/test_ticket_executor_report.py b/tests/test_ticket_executor_report.py
+index 9b00cfa712dc064d0b8b04e2bb2d149811ae12a8..c2c99ec855ec1ec2f5b358d698651eb243b13d79 100644
+--- a/tests/test_ticket_executor_report.py
++++ b/tests/test_ticket_executor_report.py
+@@ -1,4 +1,4 @@
+-"""Check the internal executor report against persisted ticket workflows."""
++"""Check executor reports against persisted ticket workflows."""
+
+ from contextlib import closing
+ import sqlite3
+@@ -35,6 +35,7 @@ def test_executor_report_sums_retroactive_work_without_loading_ticket(
+ ):
+     first_id, _ = add_operator(application, support_department, AdminPermission.TICKET_AT_WORK)
+     second_id, _ = add_operator(application, support_department, AdminPermission.TICKET_AT_WORK_REMOTE)
++    _, reader_headers = add_operator(application, support_department, AdminPermission.TICKET_VIEW)
+     pair = accepted_pair(application, support_department, ticket_requester, recommended=False)
+     root_headers = application.admin_headers
+     periods = (
+@@ -71,10 +72,20 @@ def test_executor_report_sums_retroactive_work_without_loading_ticket(
+         ticket_dto=TicketDTO(actor_admin_id=application.admin_id, ticket_id=closed["ticket_id"]),
+     )
+
+-    assert report == [
++    expected = [
+         {"executor_id": first_id, "duration": 2400},
+         {"executor_id": second_id, "duration": 2700},
+     ]
++    assert report == expected
++
++    response = application.api.get(
++        "/reports",
++        params={"ticket_id": closed["ticket_id"]},
++        headers=reader_headers,
++        follow_redirects=False,
++    )
++    assert response.status_code == 200, response.text
++    assert response.json() == expected
+
+
+ def test_executor_report_is_empty_before_work_starts(
+@@ -91,11 +102,19 @@ def test_executor_report_is_empty_before_work_starts(
+         ticket_dto=TicketDTO(actor_admin_id=application.admin_id, ticket_id=ticket["ticket_id"]),
+     ) == []
+
++    response = application.api.get(
++        "/reports", params={"ticket_id": ticket["ticket_id"]}, headers=application.admin_headers,
++    )
++    assert response.status_code == 200, response.text
++    assert response.json() == []
++
+
+ def test_executor_report_requires_ticket_view(
+     application, support_department, ticket_requester, report_service,
+ ):
+-    operator_id, _ = add_operator(application, support_department, AdminPermission.TICKET_AT_WORK)
++    operator_id, operator_headers = add_operator(
++        application, support_department, AdminPermission.TICKET_AT_WORK,
++    )
+     pair = accepted_pair(application, support_department, ticket_requester, recommended=False)
+     ticket_id = int(pair.internal.rsplit("/", 1)[-1])
+
+@@ -104,14 +123,43 @@ def test_executor_report_requires_ticket_view(
+             ticket_dto=TicketDTO(actor_admin_id=operator_id, ticket_id=ticket_id),
+         )
+
++    for headers, expected_status in (
++        ({}, 401),
++        (application.user_headers, 401),
++        (operator_headers, 403),
++    ):
++        response = application.api.get("/reports", params={"ticket_id": ticket_id}, headers=headers)
++        assert response.status_code == expected_status, response.text
++
+
+ @pytest.mark.parametrize(
+-    ("ticket_id", "error"),
+-    [(0, DomainOperationError), (123456, ItemNotFoundError)],
++    ("ticket_id", "error", "expected_status"),
++    [(0, DomainOperationError, 422), (123456, ItemNotFoundError, 404)],
+     ids=["invalid-id", "missing-ticket"],
+ )
+-def test_executor_report_rejects_invalid_or_missing_ticket(application, report_service, ticket_id, error):
++def test_executor_report_rejects_invalid_or_missing_ticket(
++    application, report_service, ticket_id, error, expected_status,
++):
+     with pytest.raises(error):
+         report_service.get_work_by_executor(
+             ticket_dto=TicketDTO(actor_admin_id=application.admin_id, ticket_id=ticket_id),
+         )
++
++    response = application.api.get(
++        "/reports", params={"ticket_id": ticket_id}, headers=application.admin_headers,
++    )
++    assert response.status_code == expected_status, response.text
++
++
++def test_executor_report_declares_required_ticket_id_and_admin_auth(application):
++    response = application.api.get("/reports", headers=application.admin_headers)
++    assert response.status_code == 422, response.text
++
++    schema = application.api.get("/openapi.json")
++    assert schema.status_code == 200, schema.text
++    operation = schema.json()["paths"]["/reports"]["get"]
++    assert operation["security"] == [{"AdminAuth": []}]
++    assert any(
++        parameter["name"] == "ticket_id" and parameter["in"] == "query" and parameter["required"]
++        for parameter in operation["parameters"]
++    )

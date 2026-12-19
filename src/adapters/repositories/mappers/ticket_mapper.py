@@ -1,12 +1,24 @@
 # src/adapters/repositories/mappers/ticket_mapper.py
-from datetime import timedelta
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 
 from src.domain.datetime_check import datetime_to_db, datetime_from_db
 from src.domain.statuses.ticket_status import TicketStatus
 from src.domain.statuses.ticket_status_record import TicketStatusRecord
+from src.domain.statuses.work_time import WorkStatus
 from src.domain.ticket import Ticket
 from src.domain.ticket_components import Comment, TicketUrgency, create_comment
 from src.domain.value_objects import CommonComment
+
+
+@dataclass(frozen=True, slots=True)
+class _WorkHistoryEntry:
+    status: TicketStatus
+    executor_id: int
+    date_created: datetime
+    duration: timedelta
+    actual_started_at: datetime | None
+    actual_finished_at: datetime | None
 
 
 class TicketMapper:
@@ -45,6 +57,15 @@ class TicketMapper:
         "actual_finished_at",
         "duration",
         "comment",
+    ]
+
+    WORK_HISTORY_FIELDS = [
+        "status",
+        "executor_id",
+        "date_created",
+        "duration",
+        "actual_started_at",
+        "actual_finished_at",
     ]
 
     @staticmethod
@@ -124,6 +145,21 @@ class TicketMapper:
             ),
             duration=timedelta(seconds=row["duration"] or 0),
             comment=create_comment(row["comment"]),
+        )
+
+    @staticmethod
+    def row_to_work_history_entry(row: dict) -> WorkStatus:
+        date_created = datetime_from_db(row["date_created"])
+        if date_created is None:
+            raise ValueError("Ticket work history entry has no date_created")
+
+        return _WorkHistoryEntry(
+            status=TicketStatus(row["status"]),
+            executor_id=row["executor_id"] or 0,
+            date_created=date_created,
+            duration=timedelta(seconds=row["duration"] or 0),
+            actual_started_at=datetime_from_db(row["actual_started_at"]),
+            actual_finished_at=datetime_from_db(row["actual_finished_at"]),
         )
 
     @staticmethod

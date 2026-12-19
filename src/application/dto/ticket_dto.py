@@ -1,8 +1,16 @@
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from typing import TypedDict
 
 from src.application.exceptions import TicketInputValidationError
 from src.domain.ticket_components import TicketUrgency
+
+
+class ExecutorWorkDurationDTO(TypedDict):
+    """Total recorded working seconds for one executor."""
+
+    executor_id: int
+    duration: int
 
 
 @dataclass(kw_only=True)

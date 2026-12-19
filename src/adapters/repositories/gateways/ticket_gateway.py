@@ -218,6 +218,20 @@ class TicketCommentGateway:
 
 
 class TicketStatusGateway:
+    SELECT_WORK_HISTORY_BY_TICKET_ID = """
+    SELECT
+        history.status,
+        history.executor_id,
+        history.date_created,
+        history.duration,
+        history.actual_started_at,
+        history.actual_finished_at
+    FROM tickets AS ticket
+    LEFT JOIN ticket_status_records AS history ON history.ticket_id = ticket.ticket_id
+    WHERE ticket.ticket_id = :ticket_id
+    ORDER BY history.status_id
+    """
+
     SELECT_BY_TICKET_ID = """
     SELECT
         status_id,

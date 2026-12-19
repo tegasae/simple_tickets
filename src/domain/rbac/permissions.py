@@ -34,6 +34,8 @@ class AdminPermission(PermissionBase):
     TICKET_CANCELLED="ticket.canceled"                              # имеет право снимать заявки cancel или reject
     TICKET_DELETE = "ticket.delete"                                 # физическое удаление заявки
     TICKET_EXECUTED = "ticket.executed"                             # имеет право переводить в executed
+    TICKET_EXECUTED_OWN = "ticket.executed.own"                     # подтверждение своих заявок
+    TICKET_EXECUTED_DEPARTMENT = "ticket.executed.department"       # подтверждение заявок своего отдела
     ROLE_ASSIGN="role.assign"                                       # имеет право работать с ролями Admin-ов
     ROLE_USER_ASSIGN = "role_user.assign"                           # имеет право работать с ролями User-ов
 

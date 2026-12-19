@@ -1,6 +1,7 @@
 from abc import ABC, abstractmethod
 from typing import Iterator
 
+from src.domain.statuses.work_time import WorkStatus
 from src.domain.ticket import Ticket
 
 
@@ -41,6 +42,11 @@ class TicketRepository(ABC):
         Ticket does not exist.
         """
 
+        raise NotImplementedError
+
+    @abstractmethod
+    def get_work_history(self, ticket_id: int) -> list[WorkStatus]:
+        """Read entries in history order. Raise ItemNotFoundError for a missing ticket."""
         raise NotImplementedError
 
     @abstractmethod
