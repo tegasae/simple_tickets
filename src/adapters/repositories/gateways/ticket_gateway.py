@@ -193,6 +193,13 @@ class TicketCommentGateway:
     ORDER BY ticket_comment_id
     """
 
+    SELECT_BY_TICKET_IDS = """
+    SELECT ticket_id, ticket_comment_id, employee_id, comment, date_created
+    FROM ticket_comments
+    WHERE ticket_id IN ({ticket_ids})
+    ORDER BY ticket_id, ticket_comment_id
+    """
+
     INSERT = """
     INSERT INTO ticket_comments (
         ticket_id,
@@ -249,6 +256,14 @@ class TicketStatusGateway:
     ORDER BY status_id
     """
 
+    SELECT_BY_TICKET_IDS = """
+    SELECT ticket_id, status_id, status, actor_employee_id, work_is_remote,
+           date_created, executor_id, actual_started_at, actual_finished_at,
+           duration, comment
+    FROM ticket_status_records
+    WHERE ticket_id IN ({ticket_ids})
+    ORDER BY ticket_id, status_id
+    """
 
     INSERT = """
     INSERT INTO ticket_status_records (

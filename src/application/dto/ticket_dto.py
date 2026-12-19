@@ -124,6 +124,18 @@ class TicketResponseDTO:
         default_factory=list,
     )
 
+
+DEFAULT_TICKET_PAGE_SIZE = 30
+MAX_TICKET_PAGE_SIZE = 100
+MAX_TICKET_PAGE_CURSOR = 2**63 - 1
+
+
+@dataclass(kw_only=True, frozen=True)
+class TicketPageDTO:
+    items: list[TicketResponseDTO]
+    next_after_ticket_id: int | None
+
+
 # -------------------------------------------------------------------
 # TicketUser DTOs
 #

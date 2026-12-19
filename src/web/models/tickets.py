@@ -286,3 +286,10 @@ class TicketResponse(BaseResponse):
     comments: list[dict[str, Any]] = Field(
         default_factory=list,
     )
+
+
+class TicketPageResponse(BaseResponse):
+    model_config = ConfigDict(from_attributes=True)
+
+    items: list[TicketResponse]
+    next_after_ticket_id: int | None

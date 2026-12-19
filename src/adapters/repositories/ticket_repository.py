@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import defaultdict
 from typing import Iterator
 
 from src.adapters.repositories.base_repository import BaseRepository
@@ -20,6 +21,9 @@ from src.domain.statuses.ticket_status_record import TicketStatusRecord
 from src.domain.statuses.work_time import WorkStatus
 from src.domain.ticket import Ticket
 from src.domain.ticket_components import Comment
+
+
+_MAX_TICKET_BATCH_SIZE = 500
 
 
 class TicketRepositorySQLite(TicketRepository, BaseRepository):
@@ -79,6 +83,38 @@ class TicketRepositorySQLite(TicketRepository, BaseRepository):
             statuses=statuses,
             comments=comments,
         )
+
+    def _load_page_tickets(self, rows: list[dict]) -> list[Ticket]:
+        if not rows:
+            return []
+
+        params = {f"ticket_id_{index}": row["ticket_id"] for index, row in enumerate(rows)}
+        placeholders = ", ".join(f":{name}" for name in params)
+
+        statuses: defaultdict[int, list[TicketStatusRecord]] = defaultdict(list)
+        for row in self._get_many(
+            TicketStatusGateway.SELECT_BY_TICKET_IDS.format(ticket_ids=placeholders),
+            ["ticket_id", *TicketMapper.STATUS_FIELDS],
+            params,
+        ):
+            statuses[row["ticket_id"]].append(TicketMapper.row_to_status_record(row))
+
+        comments: defaultdict[int, list[Comment]] = defaultdict(list)
+        for row in self._get_many(
+            TicketCommentGateway.SELECT_BY_TICKET_IDS.format(ticket_ids=placeholders),
+            ["ticket_id", *TicketMapper.COMMENT_FIELDS],
+            params,
+        ):
+            comments[row["ticket_id"]].append(TicketMapper.row_to_comment(row))
+
+        return [
+            TicketMapper.row_to_ticket(
+                row,
+                statuses=statuses[row["ticket_id"]],
+                comments=comments[row["ticket_id"]],
+            )
+            for row in rows
+        ]
 
     # ---------------------------
     # Append-only sync helpers
@@ -161,65 +197,68 @@ class TicketRepositorySQLite(TicketRepository, BaseRepository):
             TicketGateway.SELECT_ALL,
         )
 
+    def get_page(
+        self,
+        *,
+        after_ticket_id: int,
+        limit: int,
+        client_id: int | None = None,
+    ) -> tuple[list[Ticket], bool]:
+        sql = TicketGateway.SELECT_ALL_BATCH
+        params = {"last_id": after_ticket_id, "limit": limit + 1}
+        if client_id is not None:
+            sql = TicketGateway.SELECT_BY_CLIENT_ID_BATCH
+            params["client_id"] = client_id
+
+        rows = self._get_many(
+            sql,
+            TicketMapper.TICKET_FIELDS,
+            params,
+        )
+        return self._load_page_tickets(rows[:limit]), len(rows) > limit
+
 
 
     def iter_by_client_id(
             self,
             *,
             client_id: int,
-            batch_size: int = 500,
+            batch_size: int = _MAX_TICKET_BATCH_SIZE,
     ) -> Iterator[Ticket]:
-        """
-        Loads all tickets of one client in batches.
-
-        Repository does not interpret Ticket workflow state.
-        Domain/application logic decides what to do with each Ticket.
-        """
-        last_id = 0
-
-        while True:
-            rows = self._get_many(
-                TicketGateway.SELECT_BY_CLIENT_ID_BATCH,
-                TicketMapper.TICKET_FIELDS,
-                {
-                    "client_id": client_id,
-                    "last_id": last_id,
-                    "limit": batch_size,
-                },
-            )
-
-            if not rows:
-                return
-
-            for row in rows:
-                yield self._load_ticket(row)
-
-            last_id = rows[-1]["ticket_id"]
+        """Yield a client's tickets in ID order, loading history per batch."""
+        return self._iter_tickets(batch_size=batch_size, client_id=client_id)
 
     def iter_get_all(
             self,
             *,
-            batch_size: int = 500,
+            batch_size: int = _MAX_TICKET_BATCH_SIZE,
     ) -> Iterator[Ticket]:
+        return self._iter_tickets(batch_size=batch_size)
+
+    def _iter_tickets(
+            self,
+            *,
+            batch_size: int,
+            client_id: int | None = None,
+    ) -> Iterator[Ticket]:
+        if batch_size <= 0:
+            raise ValueError("batch_size must be positive")
+
+        # Bound the parameter count in bulk history reads even for large batch sizes.
+        limit = min(batch_size, _MAX_TICKET_BATCH_SIZE)
         last_id = 0
 
         while True:
-            rows = self._get_many(
-                TicketGateway.SELECT_ALL_BATCH,
-                TicketMapper.TICKET_FIELDS,
-                {
-                    "last_id": last_id,
-                    "limit": batch_size,
-                },
+            tickets, has_more = self.get_page(
+                after_ticket_id=last_id,
+                limit=limit,
+                client_id=client_id,
             )
-
-            if not rows:
+            yield from tickets
+            if not has_more:
                 return
 
-            for row in rows:
-                yield self._load_ticket(row)
-
-            last_id = rows[-1]["ticket_id"]
+            last_id = tickets[-1].ticket_id
 
 
     def get_by_client_id(

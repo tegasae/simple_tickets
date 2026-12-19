@@ -1,10 +1,15 @@
 # src/application/services/ticket_application_service.py
 
-
+from collections.abc import Iterator
+from itertools import islice
 
 from src.application.assemblers.assembler import TicketAssembler
 from src.application.dto.ticket_dto import (
+    DEFAULT_TICKET_PAGE_SIZE,
+    MAX_TICKET_PAGE_CURSOR,
+    MAX_TICKET_PAGE_SIZE,
     TicketDTO,
+    TicketPageDTO,
     TicketResponseDTO,
 )
 from src.application.exceptions import ApplicationStoreError
@@ -1098,6 +1103,94 @@ class TicketApplicationService:
             return self._to_dto_list(
                 n
             )
+
+    def get_page(
+        self,
+        *,
+        ticket_dto: TicketDTO,
+        after_ticket_id: int = 0,
+        limit: int = DEFAULT_TICKET_PAGE_SIZE,
+        client_id: int | None = None,
+    ) -> TicketPageDTO:
+        if not 0 <= after_ticket_id <= MAX_TICKET_PAGE_CURSOR:
+            raise DomainOperationError(f"after_ticket_id must be between 0 and {MAX_TICKET_PAGE_CURSOR}")
+        if not 1 <= limit <= MAX_TICKET_PAGE_SIZE:
+            raise DomainOperationError(f"limit must be between 1 and {MAX_TICKET_PAGE_SIZE}")
+        if client_id is not None and not 1 <= client_id <= MAX_TICKET_PAGE_CURSOR:
+            raise DomainOperationError(f"client_id must be between 1 and {MAX_TICKET_PAGE_CURSOR}")
+
+        with self.uow:
+            self.actor.require_actor_admin(
+                actor_admin_id=ticket_dto.actor_admin_id,
+                permission=AdminPermission.TICKET_VIEW,
+            )
+            tickets, has_more = self.uow.tickets.get_page(
+                after_ticket_id=after_ticket_id,
+                limit=limit,
+                client_id=client_id,
+            )
+
+        return TicketPageDTO(
+            items=self._to_dto_list(tickets),
+            next_after_ticket_id=tickets[-1].ticket_id if has_more else None,
+        )
+
+    def iter_get_all(
+        self,
+        *,
+        ticket_dto: TicketDTO,
+        batch_size: int = DEFAULT_TICKET_PAGE_SIZE,
+    ) -> Iterator[TicketResponseDTO]:
+        """Yield all tickets in ID order, reading one batch at a time."""
+        return self._iter_ticket_dtos(
+            actor_admin_id=ticket_dto.actor_admin_id,
+            batch_size=batch_size,
+        )
+
+    def iter_by_client_id(
+        self,
+        *,
+        ticket_dto: TicketDTO,
+        batch_size: int = DEFAULT_TICKET_PAGE_SIZE,
+    ) -> Iterator[TicketResponseDTO]:
+        """Yield a client's tickets in ID order, reading one batch at a time."""
+        return self._iter_ticket_dtos(
+            actor_admin_id=ticket_dto.actor_admin_id,
+            batch_size=batch_size,
+            client_id=ticket_dto.client_id,
+        )
+
+    def _iter_ticket_dtos(
+        self,
+        *,
+        actor_admin_id: int,
+        batch_size: int,
+        client_id: int | None = None,
+    ) -> Iterator[TicketResponseDTO]:
+        if not 1 <= batch_size <= MAX_TICKET_PAGE_SIZE:
+            raise DomainOperationError(f"batch_size must be between 1 and {MAX_TICKET_PAGE_SIZE}")
+        if client_id is not None and not 1 <= client_id <= MAX_TICKET_PAGE_CURSOR:
+            raise DomainOperationError(f"client_id must be between 1 and {MAX_TICKET_PAGE_CURSOR}")
+
+        tickets = (
+            self.uow.tickets.iter_get_all(batch_size=batch_size)
+            if client_id is None
+            else self.uow.tickets.iter_by_client_id(client_id=client_id, batch_size=batch_size)
+        )
+        with self.uow:
+            self.actor.require_actor_admin(
+                actor_admin_id=actor_admin_id,
+                permission=AdminPermission.TICKET_VIEW,
+            )
+            batch = list(islice(tickets, batch_size))
+
+        while batch:
+            yield from self._to_dto_list(batch)
+            if len(batch) < batch_size:
+                return
+
+            with self.uow:
+                batch = list(islice(tickets, batch_size))
 
     def get_by_client_id(
         self,

@@ -68,6 +68,17 @@ class TicketRepository(ABC):
         raise NotImplementedError
 
     @abstractmethod
+    def get_page(
+        self,
+        *,
+        after_ticket_id: int,
+        limit: int,
+        client_id: int | None = None,
+    ) -> tuple[list[Ticket], bool]:
+        """Return tickets in ID order and whether more match the same client filter."""
+        raise NotImplementedError
+
+    @abstractmethod
     def get_by_client_id(
         self,
         client_id: int,
@@ -201,6 +212,8 @@ class TicketRepository(ABC):
         """
         Iterate over all Tickets in batches.
 
+        batch_size is a positive upper bound on the ticket count per batch.
+
         This method is retained primarily for testing, maintenance and
         batch-processing scenarios.
 
@@ -220,6 +233,7 @@ class TicketRepository(ABC):
         Iterate over Tickets belonging to one Client in batches.
 
         Both open and closed Tickets are returned.
+        batch_size is a positive upper bound on the ticket count per batch.
 
         This method is retained primarily for testing, maintenance and
         batch-processing scenarios.
