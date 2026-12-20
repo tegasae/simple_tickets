@@ -1,0 +1,52 @@
+{
+  "documents": {
+    "markdown_files": 21,
+    "relative_links": 451,
+    "pinned_source_links": 2010,
+    "other_external_links": 0,
+    "svg_images": 12,
+    "user_profiles": 6,
+    "user_pdf_rebuilt_after_move": true
+  },
+  "pdf": {
+    "backend": {
+      "pages": 202,
+      "source_headings_found": 432,
+      "links": {
+        "in-document": 305,
+        "relative": 13,
+        "external": 2284
+      },
+      "outlines": 433,
+      "tagged": true,
+      "pdf_version": "%PDF-1.7",
+      "figure_captions": 6,
+      "sha256": "05396d469fd6e00cc7bf6843ca82a45606162dc226b289af56fb878195ca36a4"
+    },
+    "user-guide": {
+      "pages": 16,
+      "source_headings_found": 25,
+      "links": {
+        "in-document": 78,
+        "other-pdf": 2
+      },
+      "outlines": 26,
+      "tagged": true,
+      "pdf_version": "%PDF-1.7",
+      "figure_captions": 6,
+      "sha256": "baa6a34bd28e1a4026ac41eaa3ddcedd9563ddc821c2fac9c6423a9367ef94e0"
+    }
+  },
+  "git": {
+    "head": "d497e75d4937e8edea98783a5af924c247622e06",
+    "branch": "api-new-client-scheme",
+    "index_unchanged": true,
+    "index_sha256": "c0293f747f5813879afd8b04a41ffed0df4f50cffc53fc1f21f264b37572d1ff",
+    "stage_unchanged": true,
+    "original_worktree_unchanged": true,
+    "original_status_unchanged": true,
+    "worktree_sha256": "9b84001743d181d1cf4db69f4cd70d6a6aed673fba2899dbf6bbb5ea748eb58d",
+    "new_files": 71,
+    "new_files_prefix": "docs/council-documentation-1e69ee8/"
+  }
+}

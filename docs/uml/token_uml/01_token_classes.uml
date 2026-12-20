@@ -1,0 +1,117 @@
+@startuml
+ title Token models — class diagram
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+hide empty members
+
+package "src.web.auth.tokens" {
+  class AccessToken {
+    +sub: str
+    +subject_type: SubjectType
+    +token_type: AccessTokenType = "access"
+    +exp: datetime
+    +iat: datetime
+    +iss: str
+    +aud: str
+    +jti: str
+    +scope: list<str>
+    --
+    {static} +create(settings: Settings, subject_id: int, subject_type: SubjectType, scope: list<str> = None): Self
+    +scope_to_str(): str
+    {static} +scope_from_str(value: str | None): list<str>
+    +to_payload(): dict<str, Any>
+    +encode(settings: Settings): str
+    {static} +decode(token: str, settings: Settings): Self
+    +is_valid(): bool
+    +get_admin_id(): int
+    +get_user_id(): int
+    +__bool__(): bool
+  }
+  class RefreshToken {
+    +token_id: str
+    +stored_hash: str | None = None
+    +subject_id: int
+    +subject_type: SubjectType
+    +username: str
+    +created_at: datetime
+    +expires_at: datetime
+    +used: bool = False
+    +revoked: bool = False
+    +last_used_at: datetime | None = None
+    +use_count: int = 0
+    +client_id: str = ""
+    +scope: list<str>
+    +/token_hash: str {readOnly}
+    --
+    {static} +create(settings: Settings, subject_id: int, subject_type: SubjectType, username: str, client_id: str = "", scope: list<str> = None): Self
+    +mark_used(): None
+    +revoke(): None
+    +is_valid(): bool
+    +__bool__(): bool
+  }
+  class JWTToken {
+    +access_token: AccessToken
+    +refresh_token: RefreshToken
+    --
+    {static} +create(settings: Settings, subject_id: int, subject_type: SubjectType, username: str, client_id: str = "", scope: list<str> = None): Self
+    +encode(settings: Settings): dict<str, Any>
+    +is_valid(): bool
+    +__bool__(): bool
+  }
+  class SubjectType <<datatype>> {
+    Literal["admin", "user"]
+  }
+  class AccessTokenType <<datatype>> {
+    Literal["access"]
+  }
+  class "Module functions" as TokenFunctions <<module>> {
+    {static} +utcnow(): datetime
+    {static} +hash_token(token: str): str
+  }
+}
+class "pydantic.BaseModel" as BaseModel <<library>>
+class "src.web.config.Settings" as Settings {
+  ACCESS_TOKEN_EXPIRE_MINUTES
+  REFRESH_TOKEN_EXPIRE_DAYS
+  JWT_ISSUER
+  JWT_AUDIENCE
+  SECRET_KEY
+  ALGORITHM
+}
+class "TokenError" as TokenError <<exception>>
+class "PyJWT (jwt)" as PyJWT <<module>> {
+  {static} +encode(...): str
+  {static} +decode(...): dict
+}
+BaseModel <|-- AccessToken
+BaseModel <|-- RefreshToken
+BaseModel <|-- JWTToken
+JWTToken --> "1" AccessToken : access_token
+JWTToken --> "1" RefreshToken : refresh_token
+AccessToken ..> Settings
+RefreshToken ..> Settings
+JWTToken ..> Settings
+AccessToken ..> SubjectType
+RefreshToken ..> SubjectType
+JWTToken ..> SubjectType
+AccessToken ..> AccessTokenType
+AccessToken ..> TokenError : raises
+AccessToken ..> PyJWT : encode / decode
+AccessToken ..> TokenFunctions : utcnow
+RefreshToken ..> TokenFunctions : utcnow / hash_token
+JWTToken ..> TokenFunctions : utcnow
+note bottom of JWTToken
+  Token pair, not a JWT string.
+  Original class name preserved.
+end note
+note bottom of RefreshToken
+  token_hash is a computed property.
+  stored_hash is excluded from serialization and repr.
+  token_id is opaque, not JWT.
+end note
+note bottom of AccessToken
+  encode() returns the signed JWT string.
+  create() and decode() are classmethods.
+  scope_from_str() is a staticmethod.
+end note
+@enduml

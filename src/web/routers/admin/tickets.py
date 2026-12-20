@@ -1,15 +1,26 @@
 # src/web/routers/admin/tickets.py
 
+from collections.abc import Iterator
 from dataclasses import dataclass
+from itertools import chain
+from typing import Annotated
 
 
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Path, Query, status
+from fastapi.responses import StreamingResponse
 
 from fastapi import Request, Response
 
 from src.web.idempotency import CreationOperation, IdempotencyKey, create_response
-from src.application.dto.ticket_dto import TicketDTO
+from src.application.dto.ticket_dto import (
+    DEFAULT_TICKET_PAGE_SIZE,
+    MAX_TICKET_PAGE_CURSOR,
+    MAX_TICKET_PAGE_SIZE,
+    TicketDTO,
+    TicketResponseDTO,
+)
+from src.application.factory import ApplicationServiceFactory
 from src.application.services.ticket_service import TicketApplicationService
 from src.web.dependencies.auth import (
     get_current_admin,
@@ -31,6 +42,7 @@ from src.web.models.tickets import (
     TicketDescriptionRequest,
     TicketExecuteRequest,
     TicketFinishWorkRequest,
+    TicketPageResponse,
     TicketPauseWorkRequest,
     TicketRejectRequest,
     TicketRemoteWorkRecommendationRequest,
@@ -56,11 +68,18 @@ router = APIRouter(
 # Response mapping
 # =====================================================================
 
+_TICKET_STREAM_MEDIA_TYPE = "application/x-ndjson"
 
 
-
-
-
+def _ticket_stream(tickets: Iterator[TicketResponseDTO]) -> StreamingResponse:
+    lines = (
+        TicketResponse.from_dto(ticket).model_dump_json(by_alias=True) + "\n"
+        for ticket in tickets
+    )
+    # Run authorization and the first read before sending response headers.
+    first_line = next(lines, None)
+    body = lines if first_line is None else chain((first_line,), lines)
+    return StreamingResponse(body, media_type=_TICKET_STREAM_MEDIA_TYPE)
 # =====================================================================
 # Creation
 # =====================================================================
@@ -149,6 +168,43 @@ def get_all_tickets(
 
 
 @router.get(
+    "/page",
+    response_model=TicketPageResponse,
+    summary="Get a page of internal tickets in ascending ID order",
+)
+def get_ticket_page(
+    limit: Annotated[int, Query(ge=1, le=MAX_TICKET_PAGE_SIZE)] = DEFAULT_TICKET_PAGE_SIZE,
+    after_ticket_id: Annotated[int, Query(ge=0, le=MAX_TICKET_PAGE_CURSOR)] = 0,
+    actor_admin_id: int = Depends(get_employee_id_from_request),
+    asf: ApplicationServiceFactory = Depends(get_application_service_factory),
+) -> TicketPageResponse:
+    page = asf.ticket_service().get_page(
+        ticket_dto=TicketDTO(actor_admin_id=actor_admin_id),
+        after_ticket_id=after_ticket_id,
+        limit=limit,
+    )
+    return TicketPageResponse.from_dto(page)
+
+
+@router.get(
+    "/stream",
+    response_class=StreamingResponse,
+    responses={200: {"content": {_TICKET_STREAM_MEDIA_TYPE: {"schema": {"type": "string"}}}}},
+    summary="Stream all internal tickets as NDJSON",
+)
+def stream_all_tickets(
+    batch_size: Annotated[int, Query(ge=1, le=MAX_TICKET_PAGE_SIZE)] = DEFAULT_TICKET_PAGE_SIZE,
+    actor_admin_id: int = Depends(get_employee_id_from_request),
+    asf: ApplicationServiceFactory = Depends(get_application_service_factory),
+) -> StreamingResponse:
+    tickets = asf.ticket_service().iter_get_all(
+        ticket_dto=TicketDTO(actor_admin_id=actor_admin_id),
+        batch_size=batch_size,
+    )
+    return _ticket_stream(tickets)
+
+
+@router.get(
     "/open",
     response_model=list[TicketResponse],
     status_code=status.HTTP_200_OK,
@@ -232,6 +288,46 @@ def get_tickets_by_client(
     )
 
     return TicketResponse.from_dtos(response_dtos)
+
+
+@router.get(
+    "/by-client/{client_id}/page",
+    response_model=TicketPageResponse,
+    summary="Get a page of internal tickets for a client",
+)
+def get_client_ticket_page(
+    client_id: Annotated[int, Path(gt=0, le=MAX_TICKET_PAGE_CURSOR)],
+    limit: Annotated[int, Query(ge=1, le=MAX_TICKET_PAGE_SIZE)] = DEFAULT_TICKET_PAGE_SIZE,
+    after_ticket_id: Annotated[int, Query(ge=0, le=MAX_TICKET_PAGE_CURSOR)] = 0,
+    actor_admin_id: int = Depends(get_employee_id_from_request),
+    asf: ApplicationServiceFactory = Depends(get_application_service_factory),
+) -> TicketPageResponse:
+    page = asf.ticket_service().get_page(
+        ticket_dto=TicketDTO(actor_admin_id=actor_admin_id),
+        after_ticket_id=after_ticket_id,
+        limit=limit,
+        client_id=client_id,
+    )
+    return TicketPageResponse.from_dto(page)
+
+
+@router.get(
+    "/by-client/{client_id}/stream",
+    response_class=StreamingResponse,
+    responses={200: {"content": {_TICKET_STREAM_MEDIA_TYPE: {"schema": {"type": "string"}}}}},
+    summary="Stream internal tickets for a client as NDJSON",
+)
+def stream_client_tickets(
+    client_id: Annotated[int, Path(gt=0, le=MAX_TICKET_PAGE_CURSOR)],
+    batch_size: Annotated[int, Query(ge=1, le=MAX_TICKET_PAGE_SIZE)] = DEFAULT_TICKET_PAGE_SIZE,
+    actor_admin_id: int = Depends(get_employee_id_from_request),
+    asf: ApplicationServiceFactory = Depends(get_application_service_factory),
+) -> StreamingResponse:
+    tickets = asf.ticket_service().iter_by_client_id(
+        ticket_dto=TicketDTO(actor_admin_id=actor_admin_id, client_id=client_id),
+        batch_size=batch_size,
+    )
+    return _ticket_stream(tickets)
 
 
 @router.get(

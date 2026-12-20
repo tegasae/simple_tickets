@@ -25,6 +25,23 @@ class TicketGateway:
     WHERE ticket_id = :ticket_id
     """
 
+    SELECT_REPORT_TICKETS = """
+    SELECT
+        ticket.ticket_id,
+        ticket.client_id,
+        client.name,
+        ticket.department_id,
+        department.name,
+        ticket.date_created,
+        ticket.date_finished,
+        ticket.text_of_ticket
+    FROM tickets AS ticket
+    LEFT JOIN clients AS client ON client.client_id = ticket.client_id
+    LEFT JOIN departments AS department ON department.department_id = ticket.department_id
+    {where}
+    ORDER BY ticket.ticket_id
+    """
+
     SELECT_ALL = SELECT_BASE + """
     ORDER BY ticket_id
     """
@@ -193,6 +210,13 @@ class TicketCommentGateway:
     ORDER BY ticket_comment_id
     """
 
+    SELECT_BY_TICKET_IDS = """
+    SELECT ticket_id, ticket_comment_id, employee_id, comment, date_created
+    FROM ticket_comments
+    WHERE ticket_id IN ({ticket_ids})
+    ORDER BY ticket_id, ticket_comment_id
+    """
+
     INSERT = """
     INSERT INTO ticket_comments (
         ticket_id,
@@ -218,6 +242,41 @@ class TicketCommentGateway:
 
 
 class TicketStatusGateway:
+    SELECT_WORK_HISTORY_BY_TICKET_ID = """
+    SELECT
+        history.status,
+        history.executor_id,
+        history.date_created,
+        history.duration,
+        history.actual_started_at,
+        history.actual_finished_at
+    FROM tickets AS ticket
+    LEFT JOIN ticket_status_records AS history ON history.ticket_id = ticket.ticket_id
+    WHERE ticket.ticket_id = :ticket_id
+    ORDER BY history.status_id
+    """
+
+    SELECT_REPORT_HISTORIES = """
+    SELECT
+        history.ticket_id,
+        history.status,
+        history.executor_id,
+        history.date_created,
+        history.duration,
+        history.actual_started_at,
+        history.actual_finished_at,
+        employee.first_name,
+        employee.last_name,
+        admin.department_id,
+        department.name
+    FROM ticket_status_records AS history
+    LEFT JOIN admins AS admin ON admin.employee_id = history.executor_id
+    LEFT JOIN employees AS employee ON employee.employee_id = history.executor_id
+    LEFT JOIN departments AS department ON department.department_id = admin.department_id
+    WHERE history.ticket_id IN ({ticket_ids})
+    ORDER BY history.ticket_id, history.status_id
+    """
+
     SELECT_BY_TICKET_ID = """
     SELECT
         status_id,
@@ -235,6 +294,14 @@ class TicketStatusGateway:
     ORDER BY status_id
     """
 
+    SELECT_BY_TICKET_IDS = """
+    SELECT ticket_id, status_id, status, actor_employee_id, work_is_remote,
+           date_created, executor_id, actual_started_at, actual_finished_at,
+           duration, comment
+    FROM ticket_status_records
+    WHERE ticket_id IN ({ticket_ids})
+    ORDER BY ticket_id, status_id
+    """
 
     INSERT = """
     INSERT INTO ticket_status_records (

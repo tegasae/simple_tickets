@@ -1,6 +1,12 @@
 from abc import ABC, abstractmethod
 from typing import Iterator
 
+from src.domain.repositories.ticket_report import (
+    TicketReportFilters,
+    TicketReportStatus,
+    TicketReportTicket,
+)
+from src.domain.statuses.work_time import WorkStatus
 from src.domain.ticket import Ticket
 
 
@@ -44,6 +50,21 @@ class TicketRepository(ABC):
         raise NotImplementedError
 
     @abstractmethod
+    def get_work_history(self, ticket_id: int) -> list[WorkStatus]:
+        """Read entries in history order. Raise ItemNotFoundError for a missing ticket."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def get_report_tickets(self, filters: TicketReportFilters) -> list[TicketReportTicket]:
+        """Return matching ticket projections in ascending ID order."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def get_report_histories(self, ticket_ids: list[int]) -> dict[int, list[TicketReportStatus]]:
+        """Return ordered work histories and current executor details for the selected tickets."""
+        raise NotImplementedError
+
+    @abstractmethod
     def get_all(self) -> list[Ticket]:
         """
         Return all Tickets.
@@ -59,6 +80,17 @@ class TicketRepository(ABC):
         dedicated query model.
         """
 
+        raise NotImplementedError
+
+    @abstractmethod
+    def get_page(
+        self,
+        *,
+        after_ticket_id: int,
+        limit: int,
+        client_id: int | None = None,
+    ) -> tuple[list[Ticket], bool]:
+        """Return tickets in ID order and whether more match the same client filter."""
         raise NotImplementedError
 
     @abstractmethod
@@ -195,6 +227,8 @@ class TicketRepository(ABC):
         """
         Iterate over all Tickets in batches.
 
+        batch_size is a positive upper bound on the ticket count per batch.
+
         This method is retained primarily for testing, maintenance and
         batch-processing scenarios.
 
@@ -214,6 +248,7 @@ class TicketRepository(ABC):
         Iterate over Tickets belonging to one Client in batches.
 
         Both open and closed Tickets are returned.
+        batch_size is a positive upper bound on the ticket count per batch.
 
         This method is retained primarily for testing, maintenance and
         batch-processing scenarios.

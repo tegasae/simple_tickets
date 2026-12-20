@@ -1,8 +1,16 @@
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from typing import TypedDict
 
 from src.application.exceptions import TicketInputValidationError
 from src.domain.ticket_components import TicketUrgency
+
+
+class ExecutorWorkDurationDTO(TypedDict):
+    """Total recorded working seconds for one executor."""
+
+    executor_id: int
+    duration: int
 
 
 @dataclass(kw_only=True)
@@ -115,6 +123,18 @@ class TicketResponseDTO:
     comments: list[dict[str, object]] = field(
         default_factory=list,
     )
+
+
+DEFAULT_TICKET_PAGE_SIZE = 30
+MAX_TICKET_PAGE_SIZE = 100
+MAX_TICKET_PAGE_CURSOR = 2**63 - 1
+
+
+@dataclass(kw_only=True, frozen=True)
+class TicketPageDTO:
+    items: list[TicketResponseDTO]
+    next_after_ticket_id: int | None
+
 
 # -------------------------------------------------------------------
 # TicketUser DTOs

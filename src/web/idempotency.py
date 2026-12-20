@@ -1,10 +1,11 @@
 """Execute a keyed creation once, using the service's UnitOfWork."""
+from abc import ABC, abstractmethod
 from collections.abc import Callable
 from datetime import UTC, datetime
 import hmac
 import json
 import logging
-from typing import Annotated, Protocol, TypeVar
+from typing import Annotated, TypeVar, Generic
 
 from fastapi import Depends, Header, HTTPException, Request, Response
 from pydantic import BaseModel
@@ -27,13 +28,17 @@ T = TypeVar("T", bound=BaseModel)
 ResponseT = TypeVar("ResponseT", bound=BaseModel, covariant=True)
 
 
-class CreationOperation(Protocol[ResponseT]):
+class CreationOperation(ABC, Generic[ResponseT]):
     """Create a resource or check access to the stored result of that creation."""
 
-    def authorize_replay(self) -> None: ...
+    @abstractmethod
+    def authorize_replay(self) -> None:
 
-    def execute(self, *, join_transaction: bool) -> ResponseT: ...
+        raise NotImplementedError
 
+    @abstractmethod
+    def execute(self, *, join_transaction: bool) -> ResponseT:
+        raise NotImplementedError
 
 def timestamp() -> float:
     return datetime.now(UTC).timestamp()

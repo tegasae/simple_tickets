@@ -30,6 +30,7 @@ from src.web.routers.user.tickets import router as user_ticket_router
 from src.web.routers.admin.users import router as admin_users_router
 from src.web.routers.admin.tickets import router as admin_tickets_router
 from src.web.routers.admin.roles import router as admin_roles_router
+from src.web.routers.admin.reports import router as reports_router
 
 from src.web.config import Settings
 
@@ -49,6 +50,7 @@ def create_app() -> FastAPI:
     app1.include_router(admin_tickets_router)
     app1.include_router(admin_departments_router)
     app1.include_router(admin_roles_router)
+    app1.include_router(reports_router)
     registry = ExceptionHandlerRegistry(
         app1,
         log_error=True,

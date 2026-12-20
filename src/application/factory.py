@@ -6,6 +6,7 @@ from src.application.services.department_service import DepartmentApplicationSer
 
 from src.application.services.role_service import AdminRoleApplicationService, UserRoleApplicationService
 #from src.application.services.ticket_search_service import TicketSearchService
+from src.application.services.ticket_report_service import TicketReportService
 from src.application.services.ticket_service import TicketApplicationService
 from src.application.services.ticket_user_service import TicketUserApplicationService
 from src.application.services.user_service import UserApplicationService
@@ -27,6 +28,9 @@ class ApplicationServiceFactory:
 
     def ticket_service(self) -> TicketApplicationService:
         return TicketApplicationService(self.uow)
+
+    def ticket_report_service(self) -> TicketReportService:
+        return TicketReportService(self.uow)
 
     #def ticket_search_service(self) -> TicketSearchService:
     #    return TicketSearchService(self.uow)
