@@ -15,6 +15,11 @@ from src.adapters.repositories.gateways.ticket_gateway import (
 )
 from src.adapters.repositories.mappers.ticket_mapper import TicketMapper
 from src.domain.exceptions import ItemNotFoundError
+from src.domain.repositories.ticket_report import (
+    TicketReportFilters,
+    TicketReportStatus,
+    TicketReportTicket,
+)
 from src.domain.repositories.ticket_repository import TicketRepository
 
 from src.domain.statuses.ticket_status_record import TicketStatusRecord
@@ -174,6 +179,45 @@ class TicketRepositorySQLite(TicketRepository, BaseRepository):
             for row in rows
             if row["status"] is not None
         ]
+
+    def get_report_tickets(self, filters: TicketReportFilters) -> list[TicketReportTicket]:
+        params = {
+            name: value
+            for name, value in (
+                ("ticket_id", filters.ticket_id),
+                ("client_id", filters.client_id),
+                ("department_id", filters.department_id),
+            )
+            if value is not None
+        }
+        predicates = [f"ticket.{name} = :{name}" for name in params]
+        where = "WHERE " + " AND ".join(predicates) if predicates else ""
+        rows = self._get_many(
+            TicketGateway.SELECT_REPORT_TICKETS.format(where=where),
+            TicketMapper.REPORT_TICKET_FIELDS,
+            params,
+        )
+
+        # Compare decoded UTC times so older SQLite date encodings work as well.
+        tickets = map(TicketMapper.row_to_report_ticket, rows)
+        return [ticket for ticket in tickets if filters.matches_dates_and_state(ticket)]
+
+    def get_report_histories(self, ticket_ids: list[int]) -> dict[int, list[TicketReportStatus]]:
+        histories: dict[int, list[TicketReportStatus]] = {}
+        # Keep the number of bound SQLite parameters within a single batch.
+        batch_size = 500
+        for start in range(0, len(ticket_ids), batch_size):
+            batch = ticket_ids[start:start + batch_size]
+            params = {f"ticket_id_{index}": ticket_id for index, ticket_id in enumerate(batch)}
+            placeholders = ", ".join(f":{name}" for name in params)
+            rows = self._get_many(
+                TicketStatusGateway.SELECT_REPORT_HISTORIES.format(ticket_ids=placeholders),
+                TicketMapper.REPORT_HISTORY_FIELDS,
+                params,
+            )
+            for row in rows:
+                histories.setdefault(row["ticket_id"], []).append(TicketMapper.row_to_report_status(row))
+        return histories
 
     def get_by_user_ticket_id(
             self,

@@ -1172,25 +1172,24 @@ class TicketApplicationService:
         if client_id is not None and not 1 <= client_id <= MAX_TICKET_PAGE_CURSOR:
             raise DomainOperationError(f"client_id must be between 1 and {MAX_TICKET_PAGE_CURSOR}")
 
-        tickets = (
-            self.uow.tickets.iter_get_all(batch_size=batch_size)
-            if client_id is None
-            else self.uow.tickets.iter_by_client_id(client_id=client_id, batch_size=batch_size)
-        )
-        with self.uow:
-            self.actor.require_actor_admin(
-                actor_admin_id=actor_admin_id,
-                permission=AdminPermission.TICKET_VIEW,
-            )
-            batch = list(islice(tickets, batch_size))
-
-        while batch:
-            yield from self._to_dto_list(batch)
-            if len(batch) < batch_size:
-                return
-
+        after_ticket_id = 0
+        while True:
             with self.uow:
-                batch = list(islice(tickets, batch_size))
+                if after_ticket_id == 0:
+                    self.actor.require_actor_admin(
+                        actor_admin_id=actor_admin_id,
+                        permission=AdminPermission.TICKET_VIEW,
+                    )
+                batch, has_more = self.uow.tickets.get_page(
+                    after_ticket_id=after_ticket_id,
+                    limit=batch_size,
+                    client_id=client_id,
+                )
+
+            yield from self._to_dto_list(batch)
+            if not has_more:
+                return
+            after_ticket_id = batch[-1].ticket_id
 
     def get_by_client_id(
         self,

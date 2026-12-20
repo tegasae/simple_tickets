@@ -22,6 +22,9 @@ from test_ticket_workflows import (
 )
 
 
+REPORT_PATH = "/reports/ticket_executor_work_report"
+
+
 @pytest.fixture
 def report_service(application):
     connection = Connection.create_connection(str(application.database), engine=sqlite3)
@@ -79,7 +82,7 @@ def test_executor_report_sums_retroactive_work_without_loading_ticket(
     assert report == expected
 
     response = application.api.get(
-        "/reports",
+        REPORT_PATH,
         params={"ticket_id": closed["ticket_id"]},
         headers=reader_headers,
         follow_redirects=False,
@@ -103,7 +106,7 @@ def test_executor_report_is_empty_before_work_starts(
     ) == []
 
     response = application.api.get(
-        "/reports", params={"ticket_id": ticket["ticket_id"]}, headers=application.admin_headers,
+        REPORT_PATH, params={"ticket_id": ticket["ticket_id"]}, headers=application.admin_headers,
     )
     assert response.status_code == 200, response.text
     assert response.json() == []
@@ -128,7 +131,7 @@ def test_executor_report_requires_ticket_view(
         (application.user_headers, 401),
         (operator_headers, 403),
     ):
-        response = application.api.get("/reports", params={"ticket_id": ticket_id}, headers=headers)
+        response = application.api.get(REPORT_PATH, params={"ticket_id": ticket_id}, headers=headers)
         assert response.status_code == expected_status, response.text
 
 
@@ -146,18 +149,20 @@ def test_executor_report_rejects_invalid_or_missing_ticket(
         )
 
     response = application.api.get(
-        "/reports", params={"ticket_id": ticket_id}, headers=application.admin_headers,
+        REPORT_PATH, params={"ticket_id": ticket_id}, headers=application.admin_headers,
     )
     assert response.status_code == expected_status, response.text
 
 
 def test_executor_report_declares_required_ticket_id_and_admin_auth(application):
-    response = application.api.get("/reports", headers=application.admin_headers)
+    response = application.api.get(REPORT_PATH, headers=application.admin_headers)
     assert response.status_code == 422, response.text
 
     schema = application.api.get("/openapi.json")
     assert schema.status_code == 200, schema.text
-    operation = schema.json()["paths"]["/reports"]["get"]
+    paths = schema.json()["paths"]
+    assert "/reports" not in paths
+    operation = paths[REPORT_PATH]["get"]
     assert operation["security"] == [{"AdminAuth": []}]
     assert any(
         parameter["name"] == "ticket_id" and parameter["in"] == "query" and parameter["required"]

@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from src.domain.datetime_check import datetime_to_db, datetime_from_db
+from src.domain.repositories.ticket_report import TicketReportStatus, TicketReportTicket
 from src.domain.statuses.ticket_status import TicketStatus
 from src.domain.statuses.ticket_status_record import TicketStatusRecord
 from src.domain.statuses.work_time import WorkStatus
@@ -66,6 +67,26 @@ class TicketMapper:
         "duration",
         "actual_started_at",
         "actual_finished_at",
+    ]
+
+    REPORT_TICKET_FIELDS = [
+        "ticket_id",
+        "client_id",
+        "client",
+        "department_id",
+        "department",
+        "date_created",
+        "date_finished",
+        "text_of_ticket",
+    ]
+
+    REPORT_HISTORY_FIELDS = [
+        "ticket_id",
+        *WORK_HISTORY_FIELDS,
+        "first_name",
+        "last_name",
+        "department_id",
+        "department",
     ]
 
     @staticmethod
@@ -160,6 +181,35 @@ class TicketMapper:
             duration=timedelta(seconds=row["duration"] or 0),
             actual_started_at=datetime_from_db(row["actual_started_at"]),
             actual_finished_at=datetime_from_db(row["actual_finished_at"]),
+        )
+
+    @staticmethod
+    def row_to_report_ticket(row: dict) -> TicketReportTicket:
+        date_created = datetime_from_db(row["date_created"])
+        if date_created is None:
+            raise ValueError(f"Ticket {row['ticket_id']} has no date_created")
+
+        return TicketReportTicket(
+            ticket_id=row["ticket_id"],
+            client_id=row["client_id"],
+            client=row["client"],
+            department_id=row["department_id"] or 0,
+            department=row["department"],
+            date_created=date_created,
+            date_finished=datetime_from_db(row["date_finished"]),
+            text_of_ticket=row["text_of_ticket"] or "",
+        )
+
+    @staticmethod
+    def row_to_report_status(row: dict) -> TicketReportStatus:
+        first_name = (row["first_name"] or "").strip()
+        last_name = (row["last_name"] or "").strip()
+        executor = " ".join(part for part in (first_name, last_name) if part)
+        return TicketReportStatus(
+            work_status=TicketMapper.row_to_work_history_entry(row),
+            executor=executor or None,
+            department_id=row["department_id"] or 0,
+            department=row["department"],
         )
 
     @staticmethod

@@ -1,6 +1,11 @@
 from abc import ABC, abstractmethod
 from typing import Iterator
 
+from src.domain.repositories.ticket_report import (
+    TicketReportFilters,
+    TicketReportStatus,
+    TicketReportTicket,
+)
 from src.domain.statuses.work_time import WorkStatus
 from src.domain.ticket import Ticket
 
@@ -47,6 +52,16 @@ class TicketRepository(ABC):
     @abstractmethod
     def get_work_history(self, ticket_id: int) -> list[WorkStatus]:
         """Read entries in history order. Raise ItemNotFoundError for a missing ticket."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def get_report_tickets(self, filters: TicketReportFilters) -> list[TicketReportTicket]:
+        """Return matching ticket projections in ascending ID order."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def get_report_histories(self, ticket_ids: list[int]) -> dict[int, list[TicketReportStatus]]:
+        """Return ordered work histories and current executor details for the selected tickets."""
         raise NotImplementedError
 
     @abstractmethod
