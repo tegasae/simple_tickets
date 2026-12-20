@@ -1,437 +1,85 @@
-diff --git a/src/application/dto/ticket_report_dto.py b/src/application/dto/ticket_report_dto.py
-index 4dc54a41f90369e3d2ed368d456e44817504af0d..bb1dbd0a4e678bcf7a687160bcb62c0513f10ff9 100644
---- a/src/application/dto/ticket_report_dto.py
-+++ b/src/application/dto/ticket_report_dto.py
-@@ -1,4 +1,4 @@
--from dataclasses import dataclass
-+from dataclasses import dataclass, field
- from datetime import datetime
- from typing import TypedDict
-
-@@ -41,3 +41,23 @@ class TicketReportDTO(TicketReportSummaryDTO):
- @dataclass(frozen=True, slots=True, kw_only=True)
- class TicketReportByDepartmentDTO(TicketReportSummaryDTO):
-     departments: list[TicketReportDepartmentDTO]
-+
-+
-+@dataclass(slots=True, kw_only=True)
-+class TicketTotalsDTO:
-+    duration: int = 0
-+    tickets: int = 0
-+    closed_tickets: int = 0
-+
-+
-+@dataclass(slots=True, kw_only=True)
-+class DepartmentTicketSummaryDTO(TicketTotalsDTO):
-+    department_id: int
-+    department: str | None
-+
-+
-+@dataclass(slots=True, kw_only=True)
-+class ClientTicketSummaryDTO(TicketTotalsDTO):
-+    client_id: int
-+    client: str | None
-+    departments: list[DepartmentTicketSummaryDTO] = field(default_factory=list)
-diff --git a/src/application/services/ticket_report_service.py b/src/application/services/ticket_report_service.py
-index bffafd34d6f01a319aa45985b4cd8758299983b9..d0501573332ad8da934e7ecb1aa7899462e7ea9d 100644
---- a/src/application/services/ticket_report_service.py
-+++ b/src/application/services/ticket_report_service.py
-@@ -1,7 +1,9 @@
--from datetime import UTC, datetime
-+from datetime import UTC, date, datetime, time, timedelta
-
- from src.application.dto.ticket_dto import ExecutorWorkDurationDTO, TicketDTO
- from src.application.dto.ticket_report_dto import (
-+    ClientTicketSummaryDTO,
-+    DepartmentTicketSummaryDTO,
-     TicketReportByDepartmentDTO,
-     TicketReportDepartmentDTO,
-     TicketReportDTO,
-@@ -57,15 +59,9 @@ class TicketReportService:
-         actor_admin_id: int,
-         filters: TicketReportFilters,
-     ) -> list[TicketReportDTO]:
--        with self.uow:
--            self.actor.require_actor_admin(
--                actor_admin_id=actor_admin_id,
--                permission=AdminPermission.TICKET_VIEW,
--            )
--            tickets = self.uow.tickets.get_report_tickets(filters)
--            histories = self.uow.tickets.get_report_histories([ticket.ticket_id for ticket in tickets])
--            reported_at = datetime.now(UTC)
--
-+        tickets, histories, reported_at = self._load_report_data(
-+            actor_admin_id=actor_admin_id, filters=filters,
-+        )
-         return [
-             self._to_report_row(ticket, histories.get(ticket.ticket_id, []), reported_at=reported_at)
-             for ticket in tickets
-@@ -80,6 +76,79 @@ class TicketReportService:
-         reports = self.get_tickets_report(actor_admin_id=actor_admin_id, filters=filters)
-         return [self._group_by_department(report) for report in reports]
-
-+    def get_client_summary(
-+        self,
-+        *,
-+        actor_admin_id: int,
-+        created_from: date | None = None,
-+        created_to: date | None = None,
-+        client_id: int | None = None,
-+    ) -> list[ClientTicketSummaryDTO]:
-+        today = datetime.now(UTC).date()
-+        first_day = created_from if created_from is not None else today
-+        last_day = created_to if created_to is not None else today
-+        if first_day > last_day:
-+            raise DomainOperationError("created_from must be on or before created_to")
-+
-+        created_before = None
-+        if last_day < date.max:
-+            created_before = datetime.combine(last_day + timedelta(days=1), time.min, tzinfo=UTC)
-+        filters = TicketReportFilters(
-+            client_id=client_id,
-+            created_from=datetime.combine(first_day, time.min, tzinfo=UTC),
-+            created_before=created_before,
-+        )
-+        tickets, histories, reported_at = self._load_report_data(
-+            actor_admin_id=actor_admin_id, filters=filters,
-+        )
-+
-+        clients: dict[int, ClientTicketSummaryDTO] = {}
-+        departments: dict[tuple[int, int], DepartmentTicketSummaryDTO] = {}
-+        for ticket in tickets:
-+            client = clients.get(ticket.client_id)
-+            if client is None:
-+                client = ClientTicketSummaryDTO(client_id=ticket.client_id, client=ticket.client)
-+                clients[ticket.client_id] = client
-+
-+            department_key = (ticket.client_id, ticket.department_id)
-+            department = departments.get(department_key)
-+            if department is None:
-+                department = DepartmentTicketSummaryDTO(
-+                    department_id=ticket.department_id, department=ticket.department,
-+                )
-+                departments[department_key] = department
-+                client.departments.append(department)
-+
-+            history = histories.get(ticket.ticket_id, [])
-+            seconds = working_time_by_executor(
-+                [entry.work_status for entry in history], now=reported_at,
-+            )
-+            duration = sum(seconds.values())
-+            for totals in (client, department):
-+                totals.tickets += 1
-+                totals.closed_tickets += int(ticket.is_closed)
-+                totals.duration += duration
-+
-+        for client in clients.values():
-+            client.departments.sort(key=lambda department: department.department_id)
-+        return [clients[client_id] for client_id in sorted(clients)]
-+
-+    def _load_report_data(
-+        self,
-+        *,
-+        actor_admin_id: int,
-+        filters: TicketReportFilters,
-+    ) -> tuple[list[TicketReportTicket], dict[int, list[TicketReportStatus]], datetime]:
-+        with self.uow:
-+            self.actor.require_actor_admin(
-+                actor_admin_id=actor_admin_id,
-+                permission=AdminPermission.TICKET_VIEW,
-+            )
-+            tickets = self.uow.tickets.get_report_tickets(filters)
-+            histories = self.uow.tickets.get_report_histories([ticket.ticket_id for ticket in tickets])
-+            reported_at = datetime.now(UTC)
-+        return tickets, histories, reported_at
-+
-     @staticmethod
-     def _group_by_department(report: TicketReportDTO) -> TicketReportByDepartmentDTO:
-         departments: dict[int, TicketReportDepartmentDTO] = {}
-diff --git a/src/web/models/reports.py b/src/web/models/reports.py
-index 64a125befdc8f9badb5d54416e4e397064c9888c..abe18f6ba03349b043314e7ee4d0813f5616c956 100644
---- a/src/web/models/reports.py
-+++ b/src/web/models/reports.py
-@@ -1,4 +1,4 @@
--from datetime import datetime
-+from datetime import date, datetime
- from typing import Annotated
-
- from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
-@@ -24,6 +24,14 @@ class TicketReportQuery(BaseModel):
-     is_closed: bool | None = None
-
-
-+class ClientTicketSummaryQuery(BaseModel):
-+    model_config = ConfigDict(extra="forbid")
-+
-+    created_from: date | None = Field(default=None, description="First UTC date, inclusive. Defaults to today.")
-+    created_to: date | None = Field(default=None, description="Last UTC date, inclusive. Defaults to today.")
-+    client_id: _ReportId | None = None
-+
-+
- class ExecutorWorkDurationResponse(BaseResponse):
-     executor_id: int
-     duration: int = Field(description="Total working time in seconds")
-@@ -64,3 +72,22 @@ class TicketReportResponse(TicketReportSummaryResponse):
-
- class TicketReportByDepartmentResponse(TicketReportSummaryResponse):
-     departments: list[TicketReportDepartmentResponse]
-+
-+
-+class TicketTotalsResponse(BaseResponse):
-+    model_config = ConfigDict(from_attributes=True)
-+
-+    duration: int = Field(description="Working time on matching tickets in seconds")
-+    tickets: int = Field(description="Number of matching tickets")
-+    closed_tickets: int = Field(description="Number of matching tickets that are currently closed")
-+
-+
-+class DepartmentTicketSummaryResponse(TicketTotalsResponse):
-+    department_id: int
-+    department: str | None
-+
-+
-+class ClientTicketSummaryResponse(TicketTotalsResponse):
-+    client_id: int
-+    client: str | None
-+    departments: list[DepartmentTicketSummaryResponse]
-diff --git a/src/web/routers/admin/reports.py b/src/web/routers/admin/reports.py
-index 636e9e2ce611360c029f31e2741b112d69d3d699..344a62a0a9123bfb7642c026af8477adf7ce2e89 100644
---- a/src/web/routers/admin/reports.py
-+++ b/src/web/routers/admin/reports.py
-@@ -8,6 +8,8 @@ from src.domain.repositories.ticket_report import TicketReportFilters
- from src.web.dependencies.auth import get_current_admin, get_employee_id_from_request
- from src.web.dependencies.services import get_application_service_factory
- from src.web.models.reports import (
-+    ClientTicketSummaryQuery,
-+    ClientTicketSummaryResponse,
-     ExecutorWorkDurationResponse,
-     TicketReportByDepartmentResponse,
-     TicketReportQuery,
-@@ -70,3 +72,23 @@ def get_tickets_report_by_department(
-         filters=TicketReportFilters(**query.model_dump()),
-     )
-     return TicketReportByDepartmentResponse.from_dtos(reports)
-+
-+
-+@router.get(
-+    "/clients/summary",
-+    response_model=list[ClientTicketSummaryResponse],
-+    summary="Summarize matching tickets by client and ticket department",
-+    description="Select tickets by their creation dates and sum all work on those tickets.",
-+)
-+def get_client_ticket_summary(
-+    query: Annotated[ClientTicketSummaryQuery, Query()],
-+    actor_admin_id: int = Depends(get_employee_id_from_request),
-+    asf: ApplicationServiceFactory = Depends(get_application_service_factory),
-+) -> list[ClientTicketSummaryResponse]:
-+    report = asf.ticket_report_service().get_client_summary(
-+        actor_admin_id=actor_admin_id,
-+        created_from=query.created_from,
-+        created_to=query.created_to,
-+        client_id=query.client_id,
-+    )
-+    return ClientTicketSummaryResponse.from_dtos(report)
-diff --git a/tests/test_client_ticket_summary.py b/tests/test_client_ticket_summary.py
+diff --git a/src/domain/repositories/ticket_report.py b/src/domain/repositories/ticket_report.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..5fab1f98ba2e2676ceefa10e7944ad21ffbd5ba1
+index 0000000000000000000000000000000000000000..7ebdcf28ced201106013929b9d3f2857c14018a1
 --- /dev/null
-+++ b/tests/test_client_ticket_summary.py
-@@ -0,0 +1,198 @@
-+"""HTTP regressions for client and ticket department totals."""
++++ b/src/domain/repositories/ticket_report.py
+@@ -0,0 +1,79 @@
++from dataclasses import dataclass
++from datetime import datetime
 +
-+from contextlib import closing
-+from datetime import UTC, datetime, timedelta
-+import sqlite3
-+
-+from src.adapters.repositories.mappers.ticket_mapper import TicketMapper
-+from src.adapters.uow.sqlite_unit_of_work import SQLiteUnitOfWork
-+from src.application.services import ticket_report_service
-+from src.domain.client import Client
-+from src.domain.department import Department
-+from src.domain.employee import Admin
-+from src.domain.rbac.permissions import AdminPermission
-+from src.domain.statuses.ticket_status import TicketStatus
-+from src.domain.statuses.ticket_status_record import TicketStatusRecord
-+from src.domain.ticket import Ticket
-+from src.domain.value_objects import CommonComment, TextOfTicket
-+from test_creation_and_refresh import application
-+from test_ticket_workflows import (
-+    accepted_pair,
-+    add_operator,
-+    support_department,
-+    ticket_requester,
-+    transition,
-+)
-+from utils.db.connect import Connection
++from src.domain.exceptions import DomainOperationError
++from src.domain.statuses.work_time import WorkStatus
 +
 +
-+REPORT_PATH = "/reports/clients/summary"
++MAX_TICKET_REPORT_ID = 2**63 - 1
 +
 +
-+def _save_ticket(uow, actor_id, client_id, created_at, *, department_id=0, closed_at=None):
-+    ticket = Ticket(
-+        ticket_id=0, client_id=client_id, department_id=department_id,
-+        text_of_ticket=TextOfTicket("Synthetic report request"), date_created=created_at,
-+        statuses=[TicketStatusRecord(
-+            status=TicketStatus.CREATED, actor_employee_id=actor_id, date_created=created_at,
-+        )],
-+    )
-+    if closed_at is not None:
-+        ticket.append_status(TicketStatusRecord(
-+            status=TicketStatus.REJECTED, actor_employee_id=actor_id,
-+            date_created=closed_at, comment=CommonComment("Test rejection"),
-+        ))
-+    return uow.tickets.save(ticket)
++@dataclass(frozen=True, slots=True, kw_only=True)
++class TicketReportTicket:
++    ticket_id: int
++    client_id: int
++    client: str | None
++    department_id: int
++    department: str | None
++    date_created: datetime
++    date_finished: datetime | None
++    text_of_ticket: str
++
++    @property
++    def is_closed(self) -> bool:
++        return self.date_finished is not None
 +
 +
-+def _get_summary(application, *, params=None, headers=None):
-+    response = application.api.get(
-+        REPORT_PATH, params=params, headers=application.admin_headers if headers is None else headers,
-+    )
-+    assert response.status_code == 200, response.text
-+    return response.json()
++def _in_date_range(
++    value: datetime | None,
++    start: datetime | None,
++    before: datetime | None,
++) -> bool:
++    if value is None:
++        return start is None and before is None
++    return (start is None or start <= value) and (before is None or value < before)
 +
 +
-+def test_summary_counts_work_for_the_ticket_department(
-+    application, support_department, ticket_requester, monkeypatch,
-+):
-+    headers = application.admin_headers
-+    with closing(Connection.create_connection(str(application.database), engine=sqlite3)) as connection:
-+        with SQLiteUnitOfWork(connection) as uow:
-+            field_department = uow.departments.save(Department.create(name="Test field support"))
-+            worker = uow.admins.save(Admin.create(first_name="Taylor", department_id=support_department))
-+            second_worker = uow.admins.save(Admin.create(first_name="Riley", department_id=support_department))
-+            other_client = uow.clients.save(
-+                Client.create(name="Other client", created_by_admin_id=application.admin_id),
-+            )
-+            empty_client = uow.clients.save(
-+                Client.create(name="Client with no requests", created_by_admin_id=application.admin_id),
-+            )
++@dataclass(frozen=True, slots=True, kw_only=True)
++class TicketReportFilters:
++    ticket_id: int | None = None
++    client_id: int | None = None
++    department_id: int | None = None
++    created_from: datetime | None = None
++    created_before: datetime | None = None
++    finished_from: datetime | None = None
++    finished_before: datetime | None = None
++    is_closed: bool | None = None
 +
-+    first = accepted_pair(application, support_department, ticket_requester, recommended=False)
-+    transition(application, first.internal, "executor", headers, body={"executor_id": worker.employee_id})
-+    started = datetime.now(UTC) - timedelta(days=7)
-+    transition(application, first.internal, "complete-work-retroactively", headers, body={
-+        "actual_started_at": started.isoformat(),
-+        "actual_finished_at": (started + timedelta(minutes=45)).isoformat(),
-+    })
-+    closed = transition(application, first.internal, "execute", headers)
-+    moved = application.api.patch(
-+        f"/admin/admins/{worker.employee_id}/department",
-+        headers=headers, json={"department_id": field_department.department_id},
-+    )
-+    assert moved.status_code == 200, moved.text
++    def __post_init__(self) -> None:
++        for name, value in (
++            ("ticket_id", self.ticket_id),
++            ("client_id", self.client_id),
++            ("department_id", self.department_id),
++        ):
++            if value is not None and not 1 <= value <= MAX_TICKET_REPORT_ID:
++                raise DomainOperationError(f"{name} must be between 1 and {MAX_TICKET_REPORT_ID}")
 +
-+    second = accepted_pair(application, support_department, ticket_requester, recommended=False)
-+    transition(application, second.internal, "executor", headers, body={"executor_id": second_worker.employee_id})
-+    open_ticket = transition(
-+        application, second.internal, "complete-work-retroactively", headers, body={"duration": "PT10M"},
-+    )
-+    assert open_ticket["is_closed"] is False
++        for field, start, before in (
++            ("created", self.created_from, self.created_before),
++            ("finished", self.finished_from, self.finished_before),
++        ):
++            if any(bound is not None and bound.utcoffset() is None for bound in (start, before)):
++                raise DomainOperationError(f"{field} bounds must have a timezone")
++            if start is not None and before is not None and start >= before:
++                raise DomainOperationError(f"{field}_from must be earlier than {field}_before")
 +
-+    first_created = datetime.fromisoformat(closed["date_created"])
-+    second_created = datetime.fromisoformat(open_ticket["date_created"])
-+    client_id = closed["client_id"]
-+    with closing(Connection.create_connection(str(application.database), engine=sqlite3)) as connection:
-+        with SQLiteUnitOfWork(connection) as uow:
-+            _save_ticket(
-+                uow, application.admin_id, client_id, first_created,
-+                department_id=field_department.department_id, closed_at=second_created,
-+            )
-+            _save_ticket(uow, application.admin_id, client_id, first_created)
-+            _save_ticket(
-+                uow, application.admin_id, other_client.client_id, first_created,
-+                department_id=support_department,
-+            )
-+
-+    _, reader_headers = add_operator(application, support_department, AdminPermission.TICKET_VIEW)
-+
-+    def fail_on_ticket_load(*args, **kwargs):
-+        raise AssertionError("The summary must use the report projections")
-+
-+    monkeypatch.setattr(TicketMapper, "row_to_ticket", fail_on_ticket_load)
-+    period = {
-+        "created_from": min(first_created, second_created).date().isoformat(),
-+        "created_to": max(first_created, second_created).date().isoformat(),
-+    }
-+    expected = [
-+        {
-+            "client_id": client_id, "client": "Test client",
-+            "duration": 3300, "tickets": 4, "closed_tickets": 2,
-+            "departments": [
-+                {
-+                    "department_id": 0, "department": None,
-+                    "duration": 0, "tickets": 1, "closed_tickets": 0,
-+                },
-+                {
-+                    "department_id": support_department, "department": "Test support",
-+                    "duration": 3300, "tickets": 2, "closed_tickets": 1,
-+                },
-+                {
-+                    "department_id": field_department.department_id, "department": "Test field support",
-+                    "duration": 0, "tickets": 1, "closed_tickets": 1,
-+                },
-+            ],
-+        },
-+        {
-+            "client_id": other_client.client_id, "client": "Other client",
-+            "duration": 0, "tickets": 1, "closed_tickets": 0,
-+            "departments": [
-+                {
-+                    "department_id": support_department, "department": "Test support",
-+                    "duration": 0, "tickets": 1, "closed_tickets": 0,
-+                },
-+            ],
-+        },
-+    ]
-+    assert _get_summary(application, params=period, headers=reader_headers) == expected
-+    assert _get_summary(application, params=period | {"client_id": client_id}) == expected[:1]
-+    assert _get_summary(application, params=period | {"client_id": empty_client.client_id}) == []
++    def matches_dates_and_state(self, ticket: TicketReportTicket) -> bool:
++        return (
++            (self.is_closed is None or self.is_closed == ticket.is_closed)
++            and _in_date_range(ticket.date_created, self.created_from, self.created_before)
++            and _in_date_range(ticket.date_finished, self.finished_from, self.finished_before)
++        )
 +
 +
-+def test_summary_date_defaults_and_inclusive_utc_bounds(application, monkeypatch):
-+    midnight = datetime(2026, 1, 15, tzinfo=UTC)
-+    yesterday = midnight - timedelta(days=1)
-+    tomorrow = midnight + timedelta(days=1)
-+
-+    class FixedDatetime(datetime):
-+        @classmethod
-+        def now(cls, tz=None):
-+            return (midnight + timedelta(hours=12)).astimezone(tz)
-+
-+    monkeypatch.setattr(ticket_report_service, "datetime", FixedDatetime)
-+    with closing(Connection.create_connection(str(application.database), engine=sqlite3)) as connection:
-+        with SQLiteUnitOfWork(connection) as uow:
-+            client_id = uow.users.get(user_id=application.user_id).client_id
-+            _save_ticket(
-+                uow, application.admin_id, client_id, midnight - timedelta(microseconds=1),
-+                closed_at=midnight,
-+            )
-+            for created in (midnight, tomorrow - timedelta(microseconds=1), tomorrow):
-+                _save_ticket(uow, application.admin_id, client_id, created)
-+
-+    def counts(params):
-+        result, = _get_summary(application, params=params)
-+        return result["tickets"], result["closed_tickets"]
-+
-+    assert counts({}) == (2, 0)
-+    assert counts({"created_from": yesterday.date().isoformat()}) == (3, 1)
-+    assert counts({"created_to": tomorrow.date().isoformat()}) == (3, 0)
-+    assert counts({"created_from": "2026-01-14", "created_to": "2026-01-14"}) == (1, 1)
-+    assert counts({"created_from": "0001-01-01", "created_to": "9999-12-31"}) == (4, 1)
-+    assert _get_summary(application, params={"created_from": "2026-01-17", "created_to": "2026-01-17"}) == []
-+
-+
-+def test_summary_requires_ticket_view_and_valid_filters(application, support_department):
-+    _, forbidden = add_operator(application, support_department, AdminPermission.TICKET_AT_WORK)
-+    for headers, status in (({}, 401), (application.user_headers, 401), (forbidden, 403)):
-+        response = application.api.get(REPORT_PATH, headers=headers)
-+        assert response.status_code == status, response.text
-+
-+    for params, status in (
-+        ({"client_id": 0}, 422),
-+        ({"created_from": "2026-02-31"}, 422),
-+        ({"created_from": "2026-01-16", "created_to": "2026-01-15"}, 400),
-+    ):
-+        response = application.api.get(REPORT_PATH, headers=application.admin_headers, params=params)
-+        assert response.status_code == status, response.text
++@dataclass(frozen=True, slots=True, kw_only=True)
++class TicketReportStatus:
++    work_status: WorkStatus
++    executor: str | None
++    department_id: int
++    department: str | None
