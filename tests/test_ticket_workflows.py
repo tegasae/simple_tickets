@@ -115,19 +115,19 @@ def statuses(ticket):
     return [entry["status"] for entry in ticket["statuses"]]
 
 
-def test_hotline_needs_recommendation_to_self_assign_or_start(
+def test_hotline_needs_recommendation_to_start(
     application, support_department, ticket_requester,
 ):
     hotline, headers = add_operator(application, support_department, AdminPermission.TICKET_AT_WORK_REMOTE)
     pair = accepted_pair(application, support_department, ticket_requester, recommended=False)
     before = read_pair(application, pair, ticket_requester)
 
-    transition(application, pair.internal, "executor", headers, body={"executor_id": hotline}, expected=400)
+    transition(application, pair.internal, "executor", headers, body={"executor_id": hotline}, expected=403)
     transition(application, pair.internal, "start-remote-work", headers, expected=400)
     assert read_pair(application, pair, ticket_requester) == before
 
 
-@pytest.mark.parametrize("assign_first", [True, False], ids=["self-assigned", "direct-start"])
+@pytest.mark.parametrize("assign_first", [True, False], ids=["assigned-by-dispatcher", "direct-start"])
 def test_hotline_can_start_recommended_work_only_as_own_executor(
     application, support_department, ticket_requester, assign_first,
 ):
@@ -136,33 +136,84 @@ def test_hotline_can_start_recommended_work_only_as_own_executor(
     pair = accepted_pair(application, support_department, ticket_requester, recommended=True)
     before = read_pair(application, pair, ticket_requester)
 
+    transition(application, pair.internal, "executor", headers, body={"executor_id": hotline}, expected=403)
     transition(application, pair.internal, "executor", headers, body={"executor_id": other}, expected=403)
     assert read_pair(application, pair, ticket_requester) == before
 
     if assign_first:
         assigned = transition(
-            application, pair.internal, "executor", headers, body={"executor_id": hotline},
+            application, pair.internal, "executor", application.admin_headers, body={"executor_id": hotline},
         )
         assert assigned["current_executor_id"] == hotline
         assert statuses(assigned)[-1] == "assigned"
+        before_start = read_pair(application, pair, ticket_requester)
+        transition(application, pair.internal, "start-remote-work", application.admin_headers, expected=400)
+        assert read_pair(application, pair, ticket_requester) == before_start
 
     started = transition(application, pair.internal, "start-remote-work", headers)
     assert started["current_executor_id"] == hotline
-    assert statuses(started)[-2:] == ["assigned", "at_work"]
+    assert statuses(started) == statuses(before[0]) + ["assigned", "at_work"]
     assert started["statuses"][-1]["work_is_remote"] is True
 
 
+@pytest.mark.parametrize("recommended", [False, True])
+def test_assignment_permission_includes_self_but_does_not_start_work(
+    application, support_department, ticket_requester, recommended,
+):
+    dispatcher, headers = add_operator(application, support_department, AdminPermission.TICKET_ASSIGN_EXECUTOR)
+    pair = accepted_pair(application, support_department, ticket_requester, recommended=recommended)
+    assigned = transition(application, pair.internal, "executor", headers, body={"executor_id": dispatcher})
+    assert assigned["current_executor_id"] == dispatcher
+    internal, external = read_pair(application, pair, ticket_requester)
+    assert internal["current_executor_id"] == dispatcher
+    assert statuses(internal) == ["created_from_ticket_user", "accepted", "assigned"]
+    assert external["current_status"] == "in_work"
+
+    transition(application, pair.internal, "start-work", headers, expected=403)
+    transition(application, pair.internal, "start-remote-work", headers, expected=403)
+    assert read_pair(application, pair, ticket_requester) == (internal, external)
+
+
+@pytest.mark.parametrize("after_work", [False, True], ids=["assigned", "ready-for-review"])
+def test_dispatcher_can_reassign_to_self(application, support_department, ticket_requester, after_work):
+    dispatcher, headers = add_operator(application, support_department, AdminPermission.TICKET_ASSIGN_EXECUTOR)
+    worker, _ = add_operator(application, support_department, AdminPermission.TICKET_AT_WORK)
+    pair = accepted_pair(application, support_department, ticket_requester, recommended=False)
+    transition(application, pair.internal, "executor", headers, body={"executor_id": worker})
+    if after_work:
+        transition(
+            application, pair.internal, "complete-work-retroactively", application.admin_headers,
+            body={"duration": "PT10M"},
+        )
+    before, _ = read_pair(application, pair, ticket_requester)
+    transition(application, pair.internal, "executor", headers, body={"executor_id": dispatcher})
+    internal, external = read_pair(application, pair, ticket_requester)
+    assert internal["current_executor_id"] == dispatcher
+    assert statuses(internal) == statuses(before) + ["assigned"]
+    assert external["current_status"] == "in_work"
+
+
+def test_self_assignment_requires_matching_department(application, support_department, ticket_requester):
+    department = application.api.post(
+        "/admin/departments/", headers=application.admin_headers, json={"name": "Other department"},
+    )
+    assert department.status_code == 201, department.text
+    dispatcher, headers = add_operator(
+        application, department.json()["department_id"], AdminPermission.TICKET_ASSIGN_EXECUTOR,
+    )
+    pair = accepted_pair(application, support_department, ticket_requester, recommended=False)
+    before = read_pair(application, pair, ticket_requester)
+    transition(application, pair.internal, "executor", headers, body={"executor_id": dispatcher}, expected=400)
+    assert read_pair(application, pair, ticket_requester) == before
+
+
 def test_dispatcher_and_worker_complete_a_linked_ticket(application, support_department, ticket_requester):
-    dispatcher, dispatcher_headers = add_operator(
+    _, dispatcher_headers = add_operator(
         application, support_department, AdminPermission.TICKET_ASSIGN_EXECUTOR,
     )
     worker, worker_headers = add_operator(application, support_department, AdminPermission.TICKET_AT_WORK)
     pair = accepted_pair(application, support_department, ticket_requester, recommended=True)
 
-    transition(
-        application, pair.internal, "executor", dispatcher_headers,
-        body={"executor_id": dispatcher}, expected=403,
-    )
     assigned = transition(
         application, pair.internal, "executor", dispatcher_headers, body={"executor_id": worker},
     )

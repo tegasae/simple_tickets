@@ -1,85 +1,51 @@
-diff --git a/src/domain/repositories/ticket_report.py b/src/domain/repositories/ticket_report.py
-new file mode 100644
-index 0000000000000000000000000000000000000000..7ebdcf28ced201106013929b9d3f2857c14018a1
---- /dev/null
-+++ b/src/domain/repositories/ticket_report.py
-@@ -0,0 +1,79 @@
-+from dataclasses import dataclass
-+from datetime import datetime
+diff --git a/src/application/services/ticket_service.py b/src/application/services/ticket_service.py
+index 778d258d54de5cfb4f21f6241d2e6e0d7494ef5c..baedc153853dbc12f49b96c7e0078687e35eb830 100644
+--- a/src/application/services/ticket_service.py
++++ b/src/application/services/ticket_service.py
+@@ -612,7 +612,17 @@ class TicketApplicationService:
+         ticket_dto: TicketDTO,
+     ) -> TicketResponseDTO:
+         with self.uow:
+-            ticket, actor = self.require_assign_access(ticket_dto)
++            actor = self.actor.require_actor_admin(
++                actor_admin_id=ticket_dto.actor_admin_id,
++                permission=AdminPermission.TICKET_ASSIGN_EXECUTOR,
++            )
 +
-+from src.domain.exceptions import DomainOperationError
-+from src.domain.statuses.work_time import WorkStatus
++            if ticket_dto.executor_id <= 0:
++                raise DomainOperationError(
++                    "assign requires executor_id > 0"
++                )
 +
-+
-+MAX_TICKET_REPORT_ID = 2**63 - 1
-+
-+
-+@dataclass(frozen=True, slots=True, kw_only=True)
-+class TicketReportTicket:
-+    ticket_id: int
-+    client_id: int
-+    client: str | None
-+    department_id: int
-+    department: str | None
-+    date_created: datetime
-+    date_finished: datetime | None
-+    text_of_ticket: str
-+
-+    @property
-+    def is_closed(self) -> bool:
-+        return self.date_finished is not None
-+
-+
-+def _in_date_range(
-+    value: datetime | None,
-+    start: datetime | None,
-+    before: datetime | None,
-+) -> bool:
-+    if value is None:
-+        return start is None and before is None
-+    return (start is None or start <= value) and (before is None or value < before)
-+
-+
-+@dataclass(frozen=True, slots=True, kw_only=True)
-+class TicketReportFilters:
-+    ticket_id: int | None = None
-+    client_id: int | None = None
-+    department_id: int | None = None
-+    created_from: datetime | None = None
-+    created_before: datetime | None = None
-+    finished_from: datetime | None = None
-+    finished_before: datetime | None = None
-+    is_closed: bool | None = None
-+
-+    def __post_init__(self) -> None:
-+        for name, value in (
-+            ("ticket_id", self.ticket_id),
-+            ("client_id", self.client_id),
-+            ("department_id", self.department_id),
-+        ):
-+            if value is not None and not 1 <= value <= MAX_TICKET_REPORT_ID:
-+                raise DomainOperationError(f"{name} must be between 1 and {MAX_TICKET_REPORT_ID}")
-+
-+        for field, start, before in (
-+            ("created", self.created_from, self.created_before),
-+            ("finished", self.finished_from, self.finished_before),
-+        ):
-+            if any(bound is not None and bound.utcoffset() is None for bound in (start, before)):
-+                raise DomainOperationError(f"{field} bounds must have a timezone")
-+            if start is not None and before is not None and start >= before:
-+                raise DomainOperationError(f"{field}_from must be earlier than {field}_before")
-+
-+    def matches_dates_and_state(self, ticket: TicketReportTicket) -> bool:
-+        return (
-+            (self.is_closed is None or self.is_closed == ticket.is_closed)
-+            and _in_date_range(ticket.date_created, self.created_from, self.created_before)
-+            and _in_date_range(ticket.date_finished, self.finished_from, self.finished_before)
-+        )
-+
-+
-+@dataclass(frozen=True, slots=True, kw_only=True)
-+class TicketReportStatus:
-+    work_status: WorkStatus
-+    executor: str | None
-+    department_id: int
-+    department: str | None
++            ticket = self._get_ticket(ticket_dto.ticket_id)
+
+             if ticket_dto.executor_id == actor.employee_id:
+                 executor = actor
+@@ -631,26 +641,13 @@ class TicketApplicationService:
+                 comment=ticket_dto.comment,
+             )
+
+-            self.uow.admins.touch(
+-                executor
+-            )
++            self.uow.admins.touch(executor)
+
+             return self._save_and_to_dto(
+                 ticket=ticket,
+                 ticket_user=ticket_user,
+             )
+
+-    def require_assign_access(self, ticket_dto: TicketDTO) -> tuple[Ticket, Admin]:
+-        actor = self.actor.require_actor_admin(
+-            actor_admin_id=ticket_dto.actor_admin_id,
+-            permission=AdminPermission.TICKET_ASSIGN_EXECUTOR,
+-        )
+-
+-        if ticket_dto.executor_id <= 0:
+-            raise DomainOperationError("assign requires executor_id > 0")
+-
+-        return self._get_ticket(ticket_dto.ticket_id), actor
+-
+     # ==================================================================
+     # Work
+     # ==================================================================

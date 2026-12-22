@@ -612,16 +612,22 @@ class TicketApplicationService:
         ticket_dto: TicketDTO,
     ) -> TicketResponseDTO:
         with self.uow:
-            ticket, actor = self.require_assign_access(ticket_dto)
+            actor = self.actor.require_actor_admin(
+                actor_admin_id=ticket_dto.actor_admin_id,
+                permission=AdminPermission.TICKET_ASSIGN_EXECUTOR,
+            )
 
-            # If Admin assigns Ticket to himself, we already have
-            # the loaded and validated aggregate in actor cache.
+            if ticket_dto.executor_id <= 0:
+                raise DomainOperationError(
+                    "assign requires executor_id > 0"
+                )
+
+            ticket = self._get_ticket(ticket_dto.ticket_id)
+
             if ticket_dto.executor_id == actor.employee_id:
                 executor = actor
             else:
-                executor = self.uow.admins.get(
-                    ticket_dto.executor_id,
-                )
+                executor = self.uow.admins.get(ticket_dto.executor_id)
 
             ticket_user = self._load_linked_ticket_user(
                 ticket=ticket,
@@ -635,40 +641,12 @@ class TicketApplicationService:
                 comment=ticket_dto.comment,
             )
 
-            self.uow.admins.touch(
-                executor
-            )
+            self.uow.admins.touch(executor)
 
             return self._save_and_to_dto(
                 ticket=ticket,
                 ticket_user=ticket_user,
             )
-
-    def require_assign_access(self, ticket_dto: TicketDTO) -> tuple[Ticket, Admin]:
-        is_self_assignment = ticket_dto.executor_id == ticket_dto.actor_admin_id
-        permission = (
-            AdminPermission.TICKET_AT_WORK_REMOTE
-            if is_self_assignment
-            else AdminPermission.TICKET_ASSIGN_EXECUTOR
-        )
-        actor = self.actor.require_actor_admin(
-            actor_admin_id=ticket_dto.actor_admin_id,
-            permission=permission,
-        )
-
-        if ticket_dto.executor_id <= 0:
-            raise DomainOperationError("assign requires executor_id > 0")
-
-        ticket = self._get_ticket(ticket_dto.ticket_id)
-        if is_self_assignment:
-            ticket.require_remote_work_recommendation()
-            if ticket.current_executor_id() not in (0, actor.employee_id):
-                raise DomainOperationError("Ticket is assigned to another executor")
-            if ticket.current_status() not in (TicketStatus.ACCEPTED, TicketStatus.ASSIGNED):
-                raise DomainOperationError(
-                    "Remote self-assignment requires an accepted or assigned ticket"
-                )
-        return ticket, actor
 
     # ==================================================================
     # Work
