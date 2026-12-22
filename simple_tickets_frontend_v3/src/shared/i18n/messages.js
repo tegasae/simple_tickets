@@ -11,7 +11,7 @@ export const referenceMessages = Object.freeze({
   ...workflowMessages,
   ...directoryMessages,
   ...appearanceMessages,
-  "app.name": "Simple Tickets",
+  "app.name": "Простые заявки",
   "app.mark": "ST",
   "app.workspace": "Рабочее место сотрудника",
   "app.skip": "К содержимому",

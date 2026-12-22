@@ -140,6 +140,86 @@ class BrowserI3(unittest.TestCase):
         self.assertFalse(any(path.startswith(("/api/admin/departments", "/api/admin/admins")) and
                              path != "/api/admin/admins/permissions" for path in restricted_calls))
 
+    def test_current_employee_and_colleague_use_the_same_ordinary_form(self):
+        for scenario, profile, label in (
+            ("ordinary_current", "assigner", "Назначающий Инженер (вы)"),
+            ("ordinary_other", "worker", "Исполнитель И3"),
+        ):
+            with self.subTest(scenario=scenario):
+                calls = []
+                page, endpoint = self.page_for("assigner", scenario, requests=calls)
+                expect(page).to_have_title(re.compile("Простые заявки$"))
+                form = self.form(page, "Назначить исполнителя")
+                option = form.get_by_role("option", name=label, exact=True)
+                expect(option).to_have_count(1)
+                selected_id = ACCOUNTS["workflow"]["actors"][profile]
+                form.get_by_role("combobox", name="Исполнитель", exact=True).select_option(str(selected_id))
+                result = self.confirm(page, form, endpoint + "/executor")
+                self.assertEqual(result["current_executor_id"], selected_id)
+                self.assertEqual(result["statuses"][-1]["status"], "assigned")
+                self.assertFalse(any(record["status"] == "at_work" for record in result["statuses"]))
+                self.assertNotIn(endpoint.replace(ORIGIN, "") + "/start-remote-work", calls)
+                self.expect_status(page, "assigned", "Назначено")
+                expect(page.get_by_role("region", name="Связанные лица и реквизиты")
+                       .get_by_role("definition").filter(has_text=label.replace(" (вы)", ""))).to_have_count(2)
+
+    def test_current_employee_is_excluded_when_backend_permissions_do_not_allow_it(self):
+        page, _ = self.page_for("dispatcher", "ordinary_denied")
+        form = self.form(page, "Назначить исполнителя")
+        expect(form.get_by_role("option", name="Диспетчер И3 (вы)", exact=True)).to_have_count(0)
+        expect(form.get_by_text(re.compile("Выбор себя разрешён сервером"))).to_be_visible()
+        expect(form.get_by_role("option", name="Исполнитель И3", exact=True)).to_have_count(1)
+
+    def test_ordinary_assignment_rechecks_employee_before_mutation(self):
+        calls = []
+        page, endpoint = self.page_for("assigner", "ordinary_stale", requests=calls)
+        form = self.form(page, "Назначить исполнителя")
+        current_id = ACCOUNTS["workflow"]["actors"]["assigner"]
+        form.get_by_role("combobox", name="Исполнитель", exact=True).select_option(str(current_id))
+        mutations = []
+        page.on("request", lambda request: mutations.append(request.url) if request.method == "PATCH" else None)
+
+        def changed_catalog(route):
+            response = route.fetch()
+            rows = response.json()
+            for row in rows:
+                if row["employee_id"] == current_id:
+                    row["enabled"] = False
+            route.fulfill(response=response, json=rows)
+
+        page.route("**/api/admin/admins/", changed_catalog)
+        form.get_by_role("button", name="Подтвердить", exact=True).click()
+        expect(self.panel(page).get_by_text(re.compile("Выбранный сотрудник больше недоступен"))).to_be_visible()
+        self.assertEqual(mutations, [])
+        self.assertNotIn(endpoint.replace(ORIGIN, "") + "/start-remote-work", calls)
+
+    def test_ordinary_assignment_preserves_form_on_denial_and_network_failure(self):
+        page, endpoint = self.page_for("assigner", "ordinary_errors")
+        form = self.form(page, "Назначить исполнителя")
+        actor_id = ACCOUNTS["workflow"]["actors"]["assigner"]
+        form.get_by_role("combobox", name="Исполнитель", exact=True).select_option(str(actor_id))
+        patches = []
+
+        def denied(route):
+            patches.append(route.request.url)
+            route.fulfill(status=403, json={"detail": "Synthetic permission denial"})
+
+        page.route(endpoint + "/executor", denied)
+        form.get_by_role("button", name="Подтвердить", exact=True).click()
+        expect(self.panel(page).get_by_role("alert").filter(has_text=re.compile("Нет права"))).to_be_visible()
+        expect(form.get_by_role("combobox", name="Исполнитель", exact=True)).to_have_value(str(actor_id))
+        page.unroute(endpoint + "/executor", denied)
+
+        def disconnected(route):
+            patches.append(route.request.url)
+            route.abort("failed")
+
+        page.route(endpoint + "/executor", disconnected)
+        form.get_by_role("button", name="Подтвердить", exact=True).click()
+        expect(self.panel(page).get_by_role("alert").filter(has_text=re.compile("неизвест|Не удалось подтвердить"))).to_be_visible()
+        expect(form.get_by_role("combobox", name="Исполнитель", exact=True)).to_have_value(str(actor_id))
+        self.assertEqual(patches, [endpoint + "/executor", endpoint + "/executor"])
+
     def test_assigned_worker_finishes_and_reviewer_completes(self):
         dispatcher, endpoint = self.page_for("dispatcher", "lifecycle")
         self.expect_status(dispatcher, "created", "Создана")

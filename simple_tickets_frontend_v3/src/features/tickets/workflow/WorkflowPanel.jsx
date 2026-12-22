@@ -38,7 +38,7 @@ function Field({ label, name, error, hint, required, children }) {
   );
 }
 
-function ExecutorField({ catalog, candidates, value, onChange, error, locked }) {
+function ExecutorField({ catalog, candidates, actorId, value, onChange, error, locked }) {
   const control = useRef(null);
   const options = candidates ?? [];
   const labels = entityOptionLabels(options, "employee_id");
@@ -68,7 +68,9 @@ function ExecutorField({ catalog, candidates, value, onChange, error, locked }) 
               <option value={value} disabled>{entityLabel(catalog, value)}</option>
             )}
             {options.map((admin) => (
-              <option value={admin.employee_id} key={admin.employee_id}>{labels.get(admin.employee_id)}</option>
+              <option value={admin.employee_id} key={admin.employee_id}>{admin.employee_id === actorId
+                ? t("workflow.currentEmployee", { name: labels.get(admin.employee_id) })
+                : labels.get(admin.employee_id)}</option>
             ))}
           </select>
         )}
@@ -185,7 +187,7 @@ function ActionForm({
   const [errors, setErrors] = useState({});
   const modes = workModes(ticket, action, { permissions });
   const catalog = useEntityCatalog("admins", action === ASSIGN && allowed);
-  const candidates = catalog.data ? allowedExecutors(ticket, [...catalog.data.values()], { actorId }) : [];
+  const candidates = catalog.data ? allowedExecutors(ticket, [...catalog.data.values()], { actorId, permissions }) : [];
   const locked = busy || blocked || !allowed;
   const canSubmit = !locked && (action !== ASSIGN || candidates.length > 0);
   const required = REQUIRES_REASON.has(action);
@@ -219,8 +221,12 @@ function ActionForm({
       <p className="visually-hidden" aria-live="assertive" aria-atomic="true">{renderMessage(Object.values(errors)[0])}</p>
       {!allowed && <p role="status" className="workflow-hint">{t("workflow.actionUnavailable")}</p>}
       {action === ASSIGN && (
-        <ExecutorField catalog={catalog} candidates={candidates} value={form.executorId}
+        <ExecutorField catalog={catalog} candidates={candidates} actorId={actorId} value={form.executorId}
           onChange={(value) => update("executorId", value)} error={errors.executorId} locked={locked} />
+      )}
+      {action === ASSIGN && catalog.phase === "ready" && catalog.data?.has(actorId) &&
+        !candidates.some((candidate) => candidate.employee_id === actorId) && (
+        <p className="workflow-hint">{t("workflow.currentEmployeeUnavailable")}</p>
       )}
       {modes.length > 0 && (
         <div className="workflow-field">

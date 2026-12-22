@@ -77,10 +77,17 @@ def seed_workflow(uow, references, accounts, actor_ids):
     view = Permission.TICKET_VIEW
     work = Permission.TICKET_AT_WORK
     remote = Permission.TICKET_AT_WORK_REMOTE
+    # Deliberately separate employee IDs from account IDs in workflow scenarios.
+    uow.admins.save(Admin.create(first_name="Синтетическая запись без аккаунта", enable_account=False,
+                                department_id=department))
     seed_profiles(uow, {
         "dispatcher": ("Диспетчер И3", {
             view, Permission.TICKET_ACCEPTED, Permission.TICKET_CANCELLED, Permission.TICKET_OPERATION,
             Permission.TICKET_ASSIGN_EXECUTOR, Permission.ADMIN_VIEW, Permission.DEPARTMENT_VIEW,
+        }, department),
+        "assigner": ("Назначающий Инженер", {
+            view, work, remote, Permission.TICKET_ASSIGN_EXECUTOR, Permission.ADMIN_VIEW,
+            Permission.DEPARTMENT_VIEW,
         }, department),
         "worker": ("Исполнитель И3", {view, work}, department),
         "peer_worker": ("Сменщик И3", {view, work}, department),
@@ -95,6 +102,11 @@ def seed_workflow(uow, references, accounts, actor_ids):
     actor_ids["disabled_worker"] = uow.admins.save(disabled).employee_id
 
     scenarios = {
+        "ordinary_current": ("Обычное назначение текущего сотрудника", True, True, None),
+        "ordinary_other": ("Обычное назначение другого сотрудника", True, False, None),
+        "ordinary_stale": ("Исполнитель изменился перед назначением", True, True, None),
+        "ordinary_errors": ("Отказ и сеть при назначении", True, True, None),
+        "ordinary_denied": ("Текущий сотрудник недопустим", True, True, None),
         "lifecycle": ("И3 Жизненный цикл", False, False, None),
         "reject": ("И3 Отклонение", False, False, None),
         "defer": ("И3 Отложенная заявка", True, False, None),
@@ -669,6 +681,30 @@ class BackendWorkflowContract(ContractCase):
         self.assertEqual(complete["statuses"][-1]["actor_id"], self.actors["reviewer"])
         self.assert_persisted(path, reviewer, complete)
 
+    def test_ordinary_current_employee_assignment_is_not_hotline_start(self):
+        path = self.ticket_path("ordinary_current")
+        headers = self.headers("assigner")
+        actor_id = self.actors["assigner"]
+        with closing(sqlite3.connect(self.fixture.directory / "test.sqlite3")) as database:
+            account_id = database.execute("SELECT account_id FROM accounts WHERE login = ?",
+                                          (self.fixture.accounts["assigner"]["username"],)).fetchone()[0]
+        self.assertNotEqual(account_id, actor_id)
+        self.transition(path, "executor", self.headers("reader"), {"executor_id": actor_id}, status=403)
+        self.transition(path, "executor", self.headers("dispatcher"), {"executor_id": self.actors["dispatcher"]}, status=403)
+        self.transition(path, "executor", headers, {"executor_id": self.actors["outside_hotline"]}, status=400)
+        self.transition(path, "executor", headers, {"executor_id": self.actors["disabled_worker"]}, status=400)
+        self.transition(path, "executor", headers, {"executor_id": "not-an-id"}, status=422)
+        result = self.transition(path, "executor", headers, {"executor_id": actor_id})
+        self.assert_timeline(result, ["created", "accepted", "assigned"])
+        self.assertEqual(result["current_executor_id"], actor_id)
+        self.assertEqual(result["last_executor_id"], actor_id)
+        self.assertTrue(result["remote_work_recommended"])
+        self.assert_persisted(path, headers, result)
+        self.transition(self.ticket_path("ordinary_other"), "executor", headers, {"executor_id": actor_id}, status=400)
+        other = self.transition(self.ticket_path("ordinary_other"), "executor", headers, {"executor_id": self.actors["worker"]})
+        self.assertEqual(other["statuses"][-1]["status"], "assigned")
+        self.assertEqual(other["current_executor_id"], self.actors["worker"])
+
     def test_rejection_and_deferral_require_reasons(self):
         path = self.ticket_path("reject")
         dispatcher = self.headers("dispatcher")
@@ -1038,6 +1074,7 @@ def serve_fixture(*, workflow=False, management=False, ux=False, port=18080):
 
 
 def main():
+    global REPO, SCHEMA
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--serve", action="store_true", help="Run the I1/I2 loopback API fixture")
@@ -1046,7 +1083,13 @@ def main():
     mode.add_argument("--serve-ux", action="store_true", help="Run the loopback API fixture for targeted UX cases")
     parser.add_argument("--port", type=int, default=18080, choices=(18080, 18081),
                         help="Loopback API fixture port")
+    parser.add_argument("--backend-root", type=Path, default=REPO,
+                        help="Read backend code and schema from this checkout; fixture stays inside frontend v3")
     args = parser.parse_args()
+    REPO = args.backend_root.resolve()
+    SCHEMA = REPO / "db" / "schema.sql"
+    if not SCHEMA.is_file() or not (REPO / "src" / "web" / "main.py").is_file():
+        parser.error("backend-root must contain the backend and its schema")
     sys.dont_write_bytecode = True
     sys.path.insert(0, str(REPO))
     if args.serve or args.serve_i3 or args.serve_i4 or args.serve_ux:

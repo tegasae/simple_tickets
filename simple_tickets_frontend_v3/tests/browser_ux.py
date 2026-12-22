@@ -371,7 +371,7 @@ class BrowserUX(unittest.TestCase):
         ticket_id = created.json()["ticket_id"]
         page.get_by_role("link", name=re.compile(r"^Открыть заявку")).click()
         expect(self.heading(page, f"Заявка № {ticket_id}")).to_be_visible()
-        expect(page).to_have_title(f"Заявка № {ticket_id} · Simple Tickets")
+        expect(page).to_have_title(f"Заявка № {ticket_id} · Простые заявки")
         region = page.get_by_role("region", name="Описание", exact=True)
         subject = region.get_by_text(title, exact=True)
         expect(subject).to_be_visible()

@@ -88,10 +88,19 @@ export function availableActions(ticket, { permissions = [], actorId, actorDepar
   return options.filter(([, allowed]) => allowed).map(([action]) => action);
 }
 
-export function allowedExecutors(ticket, admins, { actorId } = {}) {
-  if (!isPositiveId(ticket?.department_id) || !isPositiveId(actorId) || !Array.isArray(admins)) return [];
+export function canAssignExecutor(ticket, executorId, { permissions = [], actorId } = {}) {
+  if (!isPositiveId(executorId) || !availableActions(ticket, { permissions, actorId }).includes('assign')) return false;
+  if (executorId !== actorId) return true;
+  const status = normalizeStatus(ticket.statuses?.at(-1)?.status);
+  return permissions.includes('ticket.at_work_remote') && ticket.remote_work_recommended === true &&
+    ['accepted', 'assigned'].includes(status) &&
+    [0, actorId].includes(ticket.current_executor_id);
+}
+
+export function allowedExecutors(ticket, admins, context = {}) {
+  if (!isPositiveId(ticket?.department_id) || !Array.isArray(admins)) return [];
   return admins.filter((admin) => admin?.enabled === true &&
     isPositiveId(admin.employee_id) &&
     admin.department_id === ticket.department_id &&
-    admin.employee_id !== actorId);
+    canAssignExecutor(ticket, admin.employee_id, context));
 }

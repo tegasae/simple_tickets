@@ -3,7 +3,7 @@ import { ApiError } from "../../api/transport.js";
 import { editableFields, saveTicketFields } from "./editing.js";
 import { normalizeStatus } from "./model.js";
 import { allowedFields, canPostComment, hasEdits, isUnknownWrite, operationKey, withinReplayWindow } from "./workspaceState.js";
-import { availableActions } from "./workflow/policy.js";
+import { allowedExecutors, availableActions, canAssignExecutor } from "./workflow/policy.js";
 import { confirmsWorkflow, sameWorkflowHistory, sameWorkflowState } from "./workflow/receipts.js";
 import { errorKey } from "../../shared/i18n/messages.js";
 
@@ -264,7 +264,9 @@ export function useTicketWork(api, session, canView, permissions, onChanged, { w
     const deleting = action === "deleteTicket";
     const record = records[id] ?? emptyRecord;
     if (["unconfirmed", "conflict"].includes(record.workflowFeedback?.status)) return;
-    const canRun = (data) => availableActions(data, { permissions: rights.current, actorId }).includes(action);
+    const canRun = (data) => action === "assign"
+      ? canAssignExecutor(data, payload?.executor_id, { permissions: rights.current, actorId })
+      : availableActions(data, { permissions: rights.current, actorId }).includes(action);
     if (!canRun(ticket)) return;
     const controller = start(id);
     if (!controller) return;
@@ -279,6 +281,16 @@ export function useTicketWork(api, session, canView, permissions, onChanged, { w
         update(id, (entry) => ({ ...entry, workflowFeedback: feedback("conflict", "workflow.conflict"), revision: entry.revision + 1 }));
         onChanged();
         return;
+      }
+      if (action === "assign") {
+        const admins = await workflowApi.admins({ signal });
+        if (!current(id, controller) || signal.aborted) return;
+        const eligible = allowedExecutors(before, admins, { permissions: rights.current, actorId });
+        if (!eligible.some((admin) => admin.employee_id === payload.executor_id)) {
+          update(id, (entry) => ({ ...entry, workflowFeedback: feedback("conflict", "workflow.executorChanged"), revision: entry.revision + 1 }));
+          onChanged();
+          return;
+        }
       }
       intent = { before, action, payload };
       if (deleting) {

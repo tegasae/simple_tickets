@@ -1,9 +1,10 @@
-# Документация Simple Tickets Frontend v3
+# Документация «Простые заявки» — Frontend v3
 
 Актуальное направление — рабочее место Admin в ветке `frontend_new`. Для запуска I1–I4 используйте [README frontend v3](../README.md). Итоги и условия продолжения приведены в [статусе проекта](PROJECT_STATUS.md). [План реализации](IMPLEMENTATION_PLAN.md) · [AGENTS.md](../../AGENTS.md).
 
 | Документ | Содержание |
 |---|---|
+| [ASSIGNMENT_ITERATION_REPORT.md](ASSIGNMENT_ITERATION_REPORT.md) | Первая итерация: выбор текущего сотрудника в обычной форме, отдельный маршрут горячей линии, проверки и ограничения |
 | [USER_TESTING_RESEARCH.md](USER_TESTING_RESEARCH.md) | Исследование доработок «Простые заявки», консилиум, макеты, backlog и актуальные уточнения владельца; факты закреплены на main f8d75a2 |
 | [PROJECT_STATUS.md](PROJECT_STATUS.md) | Состояние проекта, границы этапа и условия запуска разработки |
 | [ITERATION_1_REPORT.md](ITERATION_1_REPORT.md) | Реализация I1, состав изменений, проверки и ограничения |
