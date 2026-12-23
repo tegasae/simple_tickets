@@ -143,7 +143,7 @@ test('ordinary assignment uses employee IDs, department and permissions without 
   });
   const accepted = ticket('accepted');
   assert.deepEqual(await api.admins(), catalog);
-  assert.deepEqual(allowedExecutors(accepted, catalog, rules(['ticket.assign_executor', 'admin.view'])), [catalog[1]]);
+  assert.deepEqual(allowedExecutors(accepted, catalog, rules(['ticket.assign_executor', 'admin.view'])), [catalog[0], catalog[1]]);
   assert.deepEqual(allowedExecutors(ticket('accepted', { department_id: 0 }), catalog, { actorId: ACTOR }), []);
   assert.deepEqual(allowedExecutors(accepted, catalog, {}), []);
   assert.deepEqual(availableActions(accepted, rules(['ticket.assign_executor'])), []);
@@ -154,22 +154,28 @@ test('ordinary assignment uses employee IDs, department and permissions without 
   await assert.rejects(denied.admins(), { status: 403 });
 });
 
-test('ordinary selection of the current employee follows the server restrictions while colleagues remain assignable', () => {
+test('ordinary selection has the same common rules for current employee and colleague, independent of recommendation and work rights', () => {
   const standard = ['ticket.assign_executor', 'admin.view'];
   const remote = [...standard, 'ticket.at_work_remote'];
   const admins = [ACTOR, OTHER].map((employee_id) => ({ employee_id, enabled: true, department_id: DEPARTMENT }));
-  for (const status of ['created', 'accepted', 'deferred', 'assigned', 'at_work', 'paused', 'ready_for_review', 'executed']) {
+  const permittedStatuses = new Set(['accepted', 'deferred', 'assigned', 'paused', 'ready_for_review']);
+  for (const status of ['created', 'created_from_request_user', 'created_from_ticket_user', 'accepted', 'deferred',
+    'assigned', 'at_work', 'paused', 'ready_for_review', 'executed', 'rejected', 'cancelled', 'suspended', 'confirmed_by_user']) {
     for (const recommended of [false, true]) {
       for (const executor of [0, ACTOR, OTHER]) {
         const row = ticket(status, { remote_work_recommended: recommended, current_executor_id: executor });
-        const expected = recommended && ['accepted', 'assigned'].includes(status) && executor !== OTHER;
-        assert.equal(canAssignExecutor(row, ACTOR, rules(remote)), expected, `${status}/${recommended}/${executor}`);
-        assert.equal(allowedExecutors(row, admins, rules(remote)).some((a) => a.employee_id === ACTOR), expected);
+        const expected = permittedStatuses.has(status) || (status === 'at_work' && executor === OTHER);
+        for (const rights of [standard, remote, [...standard, 'ticket.at_work']]) {
+          for (const candidate of [ACTOR, OTHER]) {
+            assert.equal(canAssignExecutor(row, candidate, rules(rights)), expected, `${status}/${recommended}/${executor}/${candidate}`);
+          }
+          assert.deepEqual(allowedExecutors(row, admins, rules(rights)), expected ? admins : []);
+        }
       }
     }
   }
   const row = ticket('accepted', { remote_work_recommended: true });
-  for (const rights of [[], standard, [...standard, 'ticket.at_work'], ['ticket.at_work_remote', 'admin.view'],
+  for (const rights of [[], ['ticket.at_work_remote', 'admin.view'],
     ['ticket.at_work_remote', 'ticket.assign_executor']]) {
     assert.equal(canAssignExecutor(row, ACTOR, rules(rights)), false);
   }

@@ -15,7 +15,7 @@ const emptyRecord = Object.freeze({
   workflowForm: null, workflowFeedback: null, workflowPending: null,
 });
 
-export function useTicketWork(api, session, canView, permissions, onChanged, { workflowApi, actorId }) {
+export function useTicketWork(api, session, canView, permissions, onChanged, { workflowApi, actorId, onExecutorCatalogChanged }) {
   const [records, setRecords] = useState({});
   const [openIds, setOpenIds] = useState([]);
   const work = useRef(new Map());
@@ -287,6 +287,7 @@ export function useTicketWork(api, session, canView, permissions, onChanged, { w
         if (!current(id, controller) || signal.aborted) return;
         const eligible = allowedExecutors(before, admins, { permissions: rights.current, actorId });
         if (!eligible.some((admin) => admin.employee_id === payload.executor_id)) {
+          onExecutorCatalogChanged?.();
           update(id, (entry) => ({ ...entry, workflowFeedback: feedback("conflict", "workflow.executorChanged"), revision: entry.revision + 1 }));
           onChanged();
           return;
@@ -306,7 +307,8 @@ export function useTicketWork(api, session, canView, permissions, onChanged, { w
       }
       update(id, (entry) => ({
         ...entry, workflowForm: null,
-        workflowFeedback: feedback("success", action === "startRemoteWork" ? "workflow.startedHotline" : "workflow.succeeded"),
+        workflowFeedback: feedback("success", action === "assign" ? "workflow.assigned"
+          : action === "startRemoteWork" ? "workflow.startedHotline" : "workflow.succeeded"),
         revision: entry.revision + 1,
       }));
       onChanged();
@@ -346,7 +348,7 @@ export function useTicketWork(api, session, canView, permissions, onChanged, { w
       }
       const observed = pending && confirmsWorkflow(latest, pending.before, pending.action, pending.payload, actorId);
       const unchanged = pending && !observed && sameWorkflowHistory(pending.before, latest);
-      const feedback = observed ? { status: "success", message: { key: "workflow.observed" } }
+      const feedback = observed ? { status: "success", message: { key: pending.action === "assign" ? "workflow.assigned" : "workflow.observed" } }
         : pending ? { status: "unconfirmed", message: { key: unchanged ? "workflow.stillUnconfirmed" : "workflow.differentState" } }
           : { status: "success", message: { key: "workflow.reloaded" } };
       remember(id, latest);

@@ -4,6 +4,7 @@
 
 | Документ | Содержание |
 |---|---|
+| [ASSIGNMENT_BACKEND_ADAPTATION.md](ASSIGNMENT_BACKEND_ADAPTATION.md) | Действующий контракт main@48702da: единое обычное назначение себя/коллеги, матрица A1–A4 и ревью |
 | [ASSIGNMENT_ITERATION_REPORT.md](ASSIGNMENT_ITERATION_REPORT.md) | Первая итерация: выбор текущего сотрудника в обычной форме, отдельный маршрут горячей линии, проверки и ограничения |
 | [USER_TESTING_RESEARCH.md](USER_TESTING_RESEARCH.md) | Исследование доработок «Простые заявки», консилиум, макеты, backlog и актуальные уточнения владельца; факты закреплены на main f8d75a2 |
 | [PROJECT_STATUS.md](PROJECT_STATUS.md) | Состояние проекта, границы этапа и условия запуска разработки |

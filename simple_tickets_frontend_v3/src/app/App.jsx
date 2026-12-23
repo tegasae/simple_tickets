@@ -101,7 +101,8 @@ function Workspace({ session, snapshot, route, navigate, appearance }) {
   const canHotline = permissions.includes("ticket.at_work_remote");
   const canCreate = canCreateTicket(permissions);
   const onChanged = useCallback(() => setQueueRevision((value) => value + 1), []);
-  const work = useTicketWork(api, session, canView, permissions, onChanged, { workflowApi, actorId });
+  const onExecutorCatalogChanged = useCallback(() => setDirectoryRevision((value) => value + 1), []);
+  const work = useTicketWork(api, session, canView, permissions, onChanged, { workflowApi, actorId, onExecutorCatalogChanged });
   const creation = useNewTicket(api, session, canCreate, onChanged);
   const onDirectoryChanged = useCallback(() => {
     setDirectoryRevision((value) => value + 1);

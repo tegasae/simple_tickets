@@ -224,10 +224,6 @@ function ActionForm({
         <ExecutorField catalog={catalog} candidates={candidates} actorId={actorId} value={form.executorId}
           onChange={(value) => update("executorId", value)} error={errors.executorId} locked={locked} />
       )}
-      {action === ASSIGN && catalog.phase === "ready" && catalog.data?.has(actorId) &&
-        !candidates.some((candidate) => candidate.employee_id === actorId) && (
-        <p className="workflow-hint">{t("workflow.currentEmployeeUnavailable")}</p>
-      )}
       {modes.length > 0 && (
         <div className="workflow-field">
           <label className="workflow-checkbox">
