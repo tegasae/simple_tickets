@@ -1,6 +1,6 @@
 """Frontend checks against FastAPI and a disposable SQLite database.
 
-From frontend v3, run `python -B tests/backend_contract.py`.
+Explicit BACKEND_ROOT and BACKEND_SHA select a verified main snapshot before any backend import.
 Use `--serve` for I1/I2, `--serve-i3` for workflow, `--serve-i4` for administration,
 or `--serve-ux` for the linked names, recommendation and client employee scenarios.
 The loopback fixture writes temporary login details to its private fixture directory.
@@ -16,6 +16,7 @@ import os
 from pathlib import Path
 import secrets
 import sqlite3
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from threading import Barrier
@@ -24,8 +25,9 @@ from unittest.mock import patch
 
 
 FRONTEND = Path(__file__).resolve().parents[1]
-REPO = FRONTEND.parent
-SCHEMA = REPO / "db" / "schema.sql"
+REPO = None
+SCHEMA = None
+BACKEND_SHA = None
 
 
 @dataclass(frozen=True)
@@ -77,10 +79,23 @@ def seed_workflow(uow, references, accounts, actor_ids):
     view = Permission.TICKET_VIEW
     work = Permission.TICKET_AT_WORK
     remote = Permission.TICKET_AT_WORK_REMOTE
+    # Deliberately separate employee IDs from account IDs in workflow scenarios.
+    uow.admins.save(Admin.create(first_name="Синтетическая запись без аккаунта", enable_account=False,
+                                department_id=department))
     seed_profiles(uow, {
         "dispatcher": ("Диспетчер И3", {
             view, Permission.TICKET_ACCEPTED, Permission.TICKET_CANCELLED, Permission.TICKET_OPERATION,
             Permission.TICKET_ASSIGN_EXECUTOR, Permission.ADMIN_VIEW, Permission.DEPARTMENT_VIEW,
+        }, department),
+        "assigner": ("Назначающий Инженер", {
+            view, work, remote, Permission.TICKET_ASSIGN_EXECUTOR, Permission.ADMIN_VIEW,
+            Permission.DEPARTMENT_VIEW,
+        }, department),
+        "remote_dispatcher": ("Диспетчер Линии", {
+            view, remote, Permission.TICKET_ASSIGN_EXECUTOR, Permission.ADMIN_VIEW, Permission.DEPARTMENT_VIEW,
+        }, department),
+        "remote_only_catalog": ("Оператор без назначения", {
+            view, remote, Permission.ADMIN_VIEW, Permission.DEPARTMENT_VIEW,
         }, department),
         "worker": ("Исполнитель И3", {view, work}, department),
         "peer_worker": ("Сменщик И3", {view, work}, department),
@@ -95,6 +110,13 @@ def seed_workflow(uow, references, accounts, actor_ids):
     actor_ids["disabled_worker"] = uow.admins.save(disabled).employee_id
 
     scenarios = {
+        "ordinary_current": ("Обычное назначение текущего сотрудника", True, True, None),
+        "ordinary_other": ("Обычное назначение другого сотрудника", True, False, None),
+        "ordinary_stale": ("Исполнитель изменился перед назначением", True, True, None),
+        "ordinary_errors": ("Отказ и сеть при назначении", True, True, None),
+        "ordinary_lost": ("Потерянный ответ обычного назначения", True, False, None),
+        "ordinary_ticket_changed": ("Другой сотрудник изменил заявку", True, False, None),
+        "ordinary_denied": ("Текущий сотрудник недопустим", True, True, None),
         "lifecycle": ("И3 Жизненный цикл", False, False, None),
         "reject": ("И3 Отклонение", False, False, None),
         "defer": ("И3 Отложенная заявка", True, False, None),
@@ -109,6 +131,22 @@ def seed_workflow(uow, references, accounts, actor_ids):
         "unknown_unchanged": ("И3 Неопределённый перенос", True, False, None),
         "executor_labels": ("И3 Текущий и последний исполнитель", True, False, "worker"),
     }
+    for case, recommended in (("a1", False), ("a2", True), ("a3", False), ("a4", True)):
+        for target in ("self", "other"):
+            scenarios[f"matrix_{case}_{target}"] = (f"Матрица {case} {target}", True, recommended, None)
+    scenarios["matrix_a4_then_hotline"] = ("Назначить и отдельно начать на линии", True, True, None)
+    scenarios["remote_only_ordinary"] = ("Нет права обычного назначения", True, True, None)
+    scenarios["hotline_other_assigned"] = ("Линия не забирает чужую заявку", True, True, "worker")
+    for state in ("assigned", "ready_for_review"):
+        for recommended in (False, True):
+            for target in ("self", "other"):
+                scenarios[f"reassign_{state}_{int(recommended)}_{target}"] = (
+                    f"Переназначение {state} {recommended} {target}", True, recommended, "worker")
+    for state in ("deferred", "paused", "at_work_other", "at_work_current", "closed"):
+        for target in ("self", "other"):
+            scenarios[f"state_{state}_{target}"] = (
+                f"Общие ограничения {state} {target}", True, False,
+                "dispatcher" if state == "at_work_current" else "worker" if state in ("paused", "at_work_other") else None)
     tickets = {}
     dispatcher = actor_ids["dispatcher"]
     for scenario, (title, accepted, recommended, executor) in scenarios.items():
@@ -123,6 +161,17 @@ def seed_workflow(uow, references, accounts, actor_ids):
             ticket.accept(actor_employee_id=dispatcher)
         if executor:
             ticket.assign(actor_employee_id=dispatcher, executor_id=actor_ids[executor])
+        if scenario.startswith("reassign_ready_for_review"):
+            ticket.start_work(actor_employee_id=actor_ids["worker"], work_is_remote=False)
+            ticket.submit_for_review(actor_employee_id=actor_ids["worker"])
+        if scenario.startswith("state_paused") or scenario.startswith("state_at_work"):
+            ticket.start_work(actor_employee_id=actor_ids[executor], work_is_remote=False)
+        if scenario.startswith("state_paused"):
+            ticket.pause_work(actor_employee_id=actor_ids[executor])
+        if scenario.startswith("state_deferred"):
+            ticket.defer(actor_employee_id=dispatcher, comment="Синтетическое отложение")
+        if scenario.startswith("state_closed"):
+            ticket.cancel(actor_employee_id=dispatcher, comment="Синтетическая закрытая заявка")
         if scenario == "hotline_closed":
             ticket.reject(actor_employee_id=dispatcher, comment="Синтетическое отклонение заявки линии")
         tickets[scenario] = {"id": uow.tickets.save(ticket).ticket_id, "title": title}
@@ -346,6 +395,8 @@ def seed_database(database, *, workflow=False, management=False, ux=False):
 
 @contextmanager
 def isolated_application(*, workflow=False, management=False, ux=False):
+    if REPO is None or BACKEND_SHA is None:
+        raise RuntimeError("A verified main snapshot must be selected before creating the fixture")
     # Change cwd before importing Settings so the checkout's .env is never read.
     with TemporaryDirectory(prefix=".qa-contract-", dir=FRONTEND) as temporary:
         directory = Path(temporary)
@@ -358,6 +409,9 @@ def isolated_application(*, workflow=False, management=False, ux=False):
             try:
                 os.chdir(directory)
                 from src.web.main import create_app
+                import src.web.main as backend_module
+                if not Path(backend_module.__file__).resolve().is_relative_to(REPO):
+                    raise RuntimeError("Backend import did not come from the verified main snapshot")
 
                 application = create_app()
                 if application.state.settings.DATABASE_URL != str(database):
@@ -645,7 +699,7 @@ class BackendWorkflowContract(ContractCase):
         self.transition(path, "execute", reviewer, {}, status=400)
         accepted = self.transition(path, "accept", dispatcher, {})
         self.assert_timeline(accepted, ["created", "accepted"])
-        for profile, expected in (("dispatcher", 403), ("outside_hotline", 400), ("disabled_worker", 400)):
+        for profile, expected in (("outside_hotline", 400), ("disabled_worker", 400)):
             with self.subTest(executor=profile):
                 self.transition(path, "executor", dispatcher, {"executor_id": self.actors[profile]}, status=expected)
         worker_id = self.actors["worker"]
@@ -668,6 +722,97 @@ class BackendWorkflowContract(ContractCase):
         self.assertTrue(complete["is_closed"])
         self.assertEqual(complete["statuses"][-1]["actor_id"], self.actors["reviewer"])
         self.assert_persisted(path, reviewer, complete)
+
+    def test_ordinary_current_employee_assignment_is_not_hotline_start(self):
+        path = self.ticket_path("ordinary_current")
+        headers = self.headers("assigner")
+        actor_id = self.actors["assigner"]
+        with closing(sqlite3.connect(self.fixture.directory / "test.sqlite3")) as database:
+            account_id = database.execute("SELECT account_id FROM accounts WHERE login = ?",
+                                          (self.fixture.accounts["assigner"]["username"],)).fetchone()[0]
+        self.assertNotEqual(account_id, actor_id)
+        self.transition(path, "executor", self.headers("reader"), {"executor_id": actor_id}, status=403)
+        self.transition(path, "executor", self.headers("remote_only_catalog"), {"executor_id": self.actors["remote_only_catalog"]}, status=403)
+        self.transition(path, "executor", headers, {"executor_id": self.actors["outside_hotline"]}, status=400)
+        self.transition(path, "executor", headers, {"executor_id": self.actors["disabled_worker"]}, status=400)
+        self.transition(path, "executor", headers, {"executor_id": "not-an-id"}, status=422)
+        result = self.transition(path, "executor", headers, {"executor_id": actor_id})
+        self.assert_timeline(result, ["created", "accepted", "assigned"])
+        self.assertEqual(result["current_executor_id"], actor_id)
+        self.assertEqual(result["last_executor_id"], actor_id)
+        self.assertTrue(result["remote_work_recommended"])
+        self.assert_persisted(path, headers, result)
+        other = self.transition(self.ticket_path("ordinary_other"), "executor", headers, {"executor_id": self.actors["worker"]})
+        self.assertEqual(other["statuses"][-1]["status"], "assigned")
+        self.assertEqual(other["current_executor_id"], self.actors["worker"])
+
+    def assert_assignment(self, path, headers, selected, recommended):
+        before = self.read_ticket(path, headers)
+        result = self.transition(path, "executor", headers, {"executor_id": selected, "comment": "Обычное назначение"})
+        self.assertEqual(result["statuses"][:-1], before["statuses"])
+        self.assertEqual(len(result["statuses"]), len(before["statuses"]) + 1)
+        self.assertEqual(result["statuses"][-1]["status"], "assigned")
+        self.assertEqual(result["statuses"][-1]["executor_id"], selected)
+        self.assertEqual(result["current_executor_id"], selected)
+        self.assertEqual(result["last_executor_id"], selected)
+        self.assertEqual(result["remote_work_recommended"], recommended)
+        self.assert_persisted(path, headers, result)
+        return result
+
+    def test_assignment_matrix_a1_a4_uses_eight_independent_tickets(self):
+        for case in ("a1", "a2", "a3", "a4"):
+            profile = "dispatcher" if case in ("a1", "a2") else "remote_dispatcher"
+            headers = self.headers(profile)
+            for target in ("self", "other"):
+                with self.subTest(case=case, target=target):
+                    path = self.ticket_path(f"matrix_{case}_{target}")
+                    selected = self.actors[profile if target == "self" else "worker"]
+                    self.assert_assignment(path, headers, selected, case in ("a2", "a4"))
+                    if target == "self":
+                        self.transition(path, "start-work", headers, {}, status=403)
+                        if case in ("a1", "a2"):
+                            self.transition(path, "start-remote-work", headers, {}, status=403)
+
+    def test_reassignment_and_common_state_rules_are_identical_for_self_and_colleague(self):
+        headers = self.headers("dispatcher")
+        for state in ("assigned", "ready_for_review"):
+            for recommended in (False, True):
+                for target in ("self", "other"):
+                    with self.subTest(state=state, recommended=recommended, target=target):
+                        selected = self.actors["dispatcher" if target == "self" else "peer_worker"]
+                        self.assert_assignment(self.ticket_path(f"reassign_{state}_{int(recommended)}_{target}"),
+                                               headers, selected, recommended)
+        for state in ("deferred", "paused", "at_work_other", "at_work_current", "closed"):
+            for target in ("self", "other"):
+                with self.subTest(state=state, target=target):
+                    path = self.ticket_path(f"state_{state}_{target}")
+                    selected = self.actors["dispatcher" if target == "self" else "peer_worker"]
+                    if state in ("closed", "at_work_current"):
+                        before = self.read_ticket(path, headers)
+                        self.transition(path, "executor", headers, {"executor_id": selected}, status=400)
+                        self.assertEqual(self.read_ticket(path, headers), before)
+                    else:
+                        self.assert_assignment(path, headers, selected, False)
+
+    def test_assignment_and_hotline_remain_independent_with_remote_only_catalog_access(self):
+        remote_headers = self.headers("remote_only_catalog")
+        path = self.ticket_path("remote_only_ordinary")
+        for candidate in ("remote_only_catalog", "worker"):
+            self.transition(path, "executor", remote_headers, {"executor_id": self.actors[candidate]}, status=403)
+        result = self.transition(path, "start-remote-work", remote_headers, {})
+        self.assertEqual(result["statuses"][-1]["status"], "at_work")
+        other = self.ticket_path("hotline_other_assigned")
+        self.transition(other, "start-remote-work", self.headers("remote_dispatcher"), {}, status=400)
+        self.assert_assignment(other, self.headers("dispatcher"), self.actors["dispatcher"], True)
+        path = self.ticket_path("matrix_a4_then_hotline")
+        headers = self.headers("remote_dispatcher")
+        assigned = self.assert_assignment(path, headers, self.actors["remote_dispatcher"], True)
+        assigned = self.read_ticket(path, headers)
+        started = self.transition(path, "start-remote-work", headers, {})
+        self.assertEqual(started["statuses"][:-1], assigned["statuses"])
+        self.assertEqual(len(started["statuses"]), len(assigned["statuses"]) + 1)
+        self.assertEqual(started["statuses"][-1]["status"], "at_work")
+        self.assertTrue(started["statuses"][-1]["work_is_remote"])
 
     def test_rejection_and_deferral_require_reasons(self):
         path = self.ticket_path("reject")
@@ -1026,6 +1171,7 @@ def serve_fixture(*, workflow=False, management=False, ux=False, port=18080):
         fd = os.open(credentials, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as output:
             data = dict(fixture.accounts)
+            data["backend"] = {"root": str(REPO), "sha": BACKEND_SHA}
             if workflow:
                 data["workflow"] = fixture.workflow
             if management:
@@ -1038,6 +1184,7 @@ def serve_fixture(*, workflow=False, management=False, ux=False, port=18080):
 
 
 def main():
+    global REPO, SCHEMA, BACKEND_SHA
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--serve", action="store_true", help="Run the I1/I2 loopback API fixture")
@@ -1046,7 +1193,29 @@ def main():
     mode.add_argument("--serve-ux", action="store_true", help="Run the loopback API fixture for targeted UX cases")
     parser.add_argument("--port", type=int, default=18080, choices=(18080, 18081),
                         help="Loopback API fixture port")
+    parser.add_argument("--backend-root", type=Path, default=os.environ.get("BACKEND_ROOT"),
+                        help="Read backend code and schema from this checkout; fixture stays inside frontend v3")
+    parser.add_argument("--backend-sha", default=os.environ.get("BACKEND_SHA"), help="Expected full SHA of the pinned main snapshot")
     args = parser.parse_args()
+    if not args.backend_root or not args.backend_sha:
+        parser.error("BACKEND_ROOT and BACKEND_SHA (or explicit flags) are required; no local backend fallback")
+    REPO = args.backend_root.resolve()
+    if REPO == FRONTEND.parent or not Path(args.backend_root).is_absolute():
+        parser.error("use a separate absolute-path main snapshot, never the frontend checkout backend")
+    def git(*arguments):
+        return subprocess.check_output(["git", "-C", str(REPO), *arguments], text=True).strip()
+    try:
+        BACKEND_SHA = git("rev-parse", "HEAD")
+        if BACKEND_SHA != args.backend_sha or len(BACKEND_SHA) != 40:
+            parser.error("main snapshot SHA does not match BACKEND_SHA")
+        subprocess.run(["git", "-C", str(REPO), "merge-base", "--is-ancestor", BACKEND_SHA, "origin/main"], check=True)
+        if git("status", "--porcelain"):
+            parser.error("main snapshot must have a clean working tree")
+    except (OSError, subprocess.CalledProcessError):
+        parser.error("cannot verify main snapshot provenance")
+    SCHEMA = REPO / "db" / "schema.sql"
+    if not SCHEMA.is_file() or not (REPO / "src" / "web" / "main.py").is_file():
+        parser.error("backend-root must contain the backend and its schema")
     sys.dont_write_bytecode = True
     sys.path.insert(0, str(REPO))
     if args.serve or args.serve_i3 or args.serve_i4 or args.serve_ux:

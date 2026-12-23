@@ -1,16 +1,19 @@
-# Simple Tickets Frontend v3
+# Простые заявки — Frontend v3
 
-Рабочее место Admin для Simple Tickets. I1 добавила вход, очередь и чтение карточки. I2 добавила вкладки с черновиками, связанные карточки, создание, редактирование и комментарии. I3 добавила обработку заявок и горячую линию. I4 добавила справочники, аккаунты, роли, отмену и удаление. [Документация проекта](docs/README.md).
+Рабочее место сотрудника Admin в приложении «Простые заявки». I1 добавила вход, очередь и чтение карточки. I2 добавила вкладки с черновиками, связанные карточки, создание, редактирование и комментарии. I3 добавила обработку заявок и горячую линию. I4 добавила справочники, аккаунты, роли, отмену и удаление. [Документация проекта](docs/README.md) · [Адаптация назначения](docs/ASSIGNMENT_BACKEND_ADAPTATION.md) · [История первой итерации](docs/ASSIGNMENT_ITERATION_REPORT.md).
 
 ## Локальный запуск
 
 Используйте ветку `frontend_new`. Проверены Node.js 24.22.3, npm 11.19.1 и Python 3.14.10. Для запуска на тестовых данных достаточно двух терминалов.
 
-В первом терминале запустите FastAPI из корня репозитория. Для установки зависимостей используйте активированное виртуальное окружение Python.
+Backend берётся исключительно из отдельного проверенного снимка main. Рабочую ветку frontend_new не переключайте и её корневой backend не запускайте. До команд ниже сверьте SHA и происхождение снимка. Задайте абсолютный BACKEND_ROOT и полный BACKEND_SHA; пустые или неподтверждённые значения запрещены. Для установки зависимостей используйте активированное Python-окружение.
 
 ```bash
 cd simple_tickets_frontend_v3
-python -m pip install -r ../requirements.txt
+export BACKEND_ROOT=/absolute/path/to/verified-main-snapshot
+export BACKEND_SHA=48702da51282659c3ac37b1fad9b197863c33611
+git -C "$BACKEND_ROOT" rev-parse HEAD
+python -m pip install -r "$BACKEND_ROOT/requirements.txt"
 python -B tests/backend_contract.py --serve
 ```
 
@@ -40,10 +43,10 @@ Preview слушает `127.0.0.1:5174` и использует тот же пр
 
 ### Изолированный FastAPI и Chromium
 
-Скрипт контракта использует Python 3.12 или новее, зависимости FastAPI из репозитория и `httpx` из `requirements-test.txt` для TestClient. Для автоматического браузерного прогона дополнительно нужны Python Playwright и Chromium по пути `/usr/bin/chromium`. Релизная проверка использовала закреплённые зависимости FastAPI. [Отчёт I5](docs/RELEASE_ACCEPTANCE_REPORT.md).
+Скрипт контракта использует Python 3.14.10 и зависимости исключительно проверенного снимка main; для TestClient требуется httpx. Он отказывается запускаться без BACKEND_ROOT/BACKEND_SHA и не подставляет локальный backend. Для автоматического браузерного прогона дополнительно нужны Python Playwright и Chromium по пути `/usr/bin/chromium`. Релизная проверка использовала закреплённые зависимости FastAPI. [Отчёт I5](docs/RELEASE_ACCEPTANCE_REPORT.md).
 
 ```bash
-python -m pip install -r ../requirements-test.txt
+python -m pip install -r "$BACKEND_ROOT/requirements-test.txt"
 python -B tests/backend_contract.py
 python -B tests/backend_contract.py --serve
 ```

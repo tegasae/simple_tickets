@@ -3,7 +3,7 @@ import { ApiError } from "../../api/transport.js";
 import { editableFields, saveTicketFields } from "./editing.js";
 import { normalizeStatus } from "./model.js";
 import { allowedFields, canPostComment, hasEdits, isUnknownWrite, operationKey, withinReplayWindow } from "./workspaceState.js";
-import { availableActions } from "./workflow/policy.js";
+import { allowedExecutors, availableActions, canAssignExecutor } from "./workflow/policy.js";
 import { confirmsWorkflow, sameWorkflowHistory, sameWorkflowState } from "./workflow/receipts.js";
 import { errorKey } from "../../shared/i18n/messages.js";
 
@@ -15,7 +15,7 @@ const emptyRecord = Object.freeze({
   workflowForm: null, workflowFeedback: null, workflowPending: null,
 });
 
-export function useTicketWork(api, session, canView, permissions, onChanged, { workflowApi, actorId }) {
+export function useTicketWork(api, session, canView, permissions, onChanged, { workflowApi, actorId, onExecutorCatalogChanged }) {
   const [records, setRecords] = useState({});
   const [openIds, setOpenIds] = useState([]);
   const work = useRef(new Map());
@@ -264,7 +264,9 @@ export function useTicketWork(api, session, canView, permissions, onChanged, { w
     const deleting = action === "deleteTicket";
     const record = records[id] ?? emptyRecord;
     if (["unconfirmed", "conflict"].includes(record.workflowFeedback?.status)) return;
-    const canRun = (data) => availableActions(data, { permissions: rights.current, actorId }).includes(action);
+    const canRun = (data) => action === "assign"
+      ? canAssignExecutor(data, payload?.executor_id, { permissions: rights.current, actorId })
+      : availableActions(data, { permissions: rights.current, actorId }).includes(action);
     if (!canRun(ticket)) return;
     const controller = start(id);
     if (!controller) return;
@@ -280,6 +282,17 @@ export function useTicketWork(api, session, canView, permissions, onChanged, { w
         onChanged();
         return;
       }
+      if (action === "assign") {
+        const admins = await workflowApi.admins({ signal });
+        if (!current(id, controller) || signal.aborted) return;
+        const eligible = allowedExecutors(before, admins, { permissions: rights.current, actorId });
+        if (!eligible.some((admin) => admin.employee_id === payload.executor_id)) {
+          onExecutorCatalogChanged?.();
+          update(id, (entry) => ({ ...entry, workflowFeedback: feedback("conflict", "workflow.executorChanged"), revision: entry.revision + 1 }));
+          onChanged();
+          return;
+        }
+      }
       intent = { before, action, payload };
       if (deleting) {
         await api.remove(id, { signal });
@@ -294,7 +307,8 @@ export function useTicketWork(api, session, canView, permissions, onChanged, { w
       }
       update(id, (entry) => ({
         ...entry, workflowForm: null,
-        workflowFeedback: feedback("success", action === "startRemoteWork" ? "workflow.startedHotline" : "workflow.succeeded"),
+        workflowFeedback: feedback("success", action === "assign" ? "workflow.assigned"
+          : action === "startRemoteWork" ? "workflow.startedHotline" : "workflow.succeeded"),
         revision: entry.revision + 1,
       }));
       onChanged();
@@ -334,7 +348,7 @@ export function useTicketWork(api, session, canView, permissions, onChanged, { w
       }
       const observed = pending && confirmsWorkflow(latest, pending.before, pending.action, pending.payload, actorId);
       const unchanged = pending && !observed && sameWorkflowHistory(pending.before, latest);
-      const feedback = observed ? { status: "success", message: { key: "workflow.observed" } }
+      const feedback = observed ? { status: "success", message: { key: pending.action === "assign" ? "workflow.assigned" : "workflow.observed" } }
         : pending ? { status: "unconfirmed", message: { key: unchanged ? "workflow.stillUnconfirmed" : "workflow.differentState" } }
           : { status: "success", message: { key: "workflow.reloaded" } };
       remember(id, latest);

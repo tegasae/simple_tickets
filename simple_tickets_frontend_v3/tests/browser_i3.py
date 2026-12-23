@@ -1,6 +1,7 @@
 """Browser workflow checks against the loopback preview and a fresh --serve-i3 fixture."""
 
 import argparse
+import os
 import json
 from pathlib import Path
 import re
@@ -71,7 +72,7 @@ class BrowserI3(unittest.TestCase):
 
     def confirm(self, page, form, endpoint):
         result = self.patch_from(page, endpoint, form.get_by_role("button", name="Подтвердить", exact=True))
-        expect(self.panel(page).get_by_role("status").filter(has_text="Действие выполнено.")).to_be_visible()
+        expect(self.panel(page).get_by_role("status").filter(has_text="Исполнитель назначен" if endpoint.endswith("/executor") else "Действие выполнено.")).to_be_visible()
         return result
 
     @staticmethod
@@ -87,6 +88,9 @@ class BrowserI3(unittest.TestCase):
 
     @staticmethod
     def assert_executor_row(page, ticket_id, values):
+        search = page.get_by_role("searchbox", name="Поиск заявок", exact=True)
+        search.fill(f"№ {ticket_id}")
+        search.press("Enter")
         queue = page.get_by_role("table", name="Заявки", exact=True)
         link = page.get_by_role("link", name=f"№ {ticket_id}", exact=True)
         row = queue.get_by_role("row").filter(has=link)
@@ -140,6 +144,179 @@ class BrowserI3(unittest.TestCase):
         self.assertFalse(any(path.startswith(("/api/admin/departments", "/api/admin/admins")) and
                              path != "/api/admin/admins/permissions" for path in restricted_calls))
 
+    def ordinary_assignment(self, profile, scenario, target, recommended, start_hotline=False):
+        page, endpoint = self.page_for(profile, scenario)
+        writes = []
+        page.on("request", lambda request: writes.append((request.url, request.post_data_json))
+                if request.method == "PATCH" else None)
+        snapshots = []
+        page.on("response", lambda response: snapshots.append(response.json())
+                if response.url == endpoint and response.request.method == "GET" and response.status == 200 else None)
+        expect(page).to_have_title(re.compile("Простые заявки$"))
+        if profile == "remote_dispatcher" and scenario.startswith("matrix_a4"):
+            expect(self.action(page, HOTLINE)).to_be_visible()
+            expect(self.action(page, "Назначить исполнителя")).to_be_visible()
+        form = self.form(page, "Назначить исполнителя")
+        select = form.get_by_role("combobox", name="Исполнитель", exact=True)
+        expect(select).to_have_value("")
+        expect(form.get_by_role("option", name=re.compile(r"\(вы\)$"))).to_have_count(1)
+        options = select.locator("option").evaluate_all("rows => rows.filter(row => row.value).map(row => [row.value, row.textContent])")
+        selected_id = ACCOUNTS["workflow"]["actors"][profile if target == "self" else "peer_worker"]
+        select.select_option(str(selected_id))
+        form.get_by_role("textbox", name="Комментарий к переходу").fill("Обычное назначение")
+        result = self.confirm(page, form, endpoint + "/executor")
+        self.assertEqual(writes, [(endpoint + "/executor", {"comment": "Обычное назначение", "executor_id": selected_id})])
+        self.assertEqual(result["current_executor_id"], selected_id)
+        self.assertEqual(result["remote_work_recommended"], recommended)
+        self.assertEqual(result["statuses"][-1]["status"], "assigned")
+        self.assertTrue(snapshots, "fresh preflight/readback GET must be observed")
+        previous = snapshots[0]
+        self.assertEqual(len(result["statuses"]), len(previous["statuses"]) + 1)
+        self.assertEqual([row["id"] for row in result["statuses"][:-1]], [row["id"] for row in previous["statuses"]])
+        self.expect_status(page, "assigned", "Назначено")
+        page.reload()
+        expect(page.get_by_role("heading", level=1, name=f"Заявка № {result['ticket_id']}", exact=True)).to_be_visible()
+        self.expect_status(page, "assigned", "Назначено")
+        if start_hotline:
+            result = self.patch_from(page, endpoint + "/start-remote-work", self.action(page, HOTLINE))
+            self.assertEqual(writes[-1], (endpoint + "/start-remote-work", {}))
+            self.assertEqual(len(writes), 2)
+            self.assertEqual(result["statuses"][-1]["status"], "at_work")
+            self.assertTrue(result["statuses"][-1]["work_is_remote"])
+            self.assertEqual(result["statuses"][-2]["status"], "assigned")
+            self.assertEqual(len(result["statuses"]), len(previous["statuses"]) + 2)
+        return options
+
+    def test_assignment_matrix_a1_a4(self):
+        options = {}
+        for case in ("a1", "a2", "a3", "a4"):
+            profile = "dispatcher" if case in ("a1", "a2") else "remote_dispatcher"
+            for target in ("self", "other"):
+                with self.subTest(case=case, target=target):
+                    options[(case, target)] = self.ordinary_assignment(profile, f"matrix_{case}_{target}", target, case in ("a2", "a4"))
+        for target in ("self", "other"):
+            self.assertEqual(options[("a1", target)], options[("a2", target)])
+            self.assertEqual(options[("a3", target)], options[("a4", target)])
+
+    def test_reassign_from_colleague_and_common_state_rules(self):
+        for state in ("assigned", "ready_for_review"):
+            for recommended in (False, True):
+                for target in ("self", "other"):
+                    with self.subTest(state=state, recommended=recommended, target=target):
+                        self.ordinary_assignment("dispatcher", f"reassign_{state}_{int(recommended)}_{target}", target, recommended)
+        for state in ("deferred", "paused", "at_work_other"):
+            for target in ("self", "other"):
+                self.ordinary_assignment("dispatcher", f"state_{state}_{target}", target, False)
+        for state in ("at_work_current", "closed"):
+            page, _ = self.page_for("dispatcher", f"state_{state}_self")
+            expect(self.action(page, "Назначить исполнителя")).to_have_count(0)
+
+    def test_explicit_hotline_after_ordinary_assignment_and_reload(self):
+        self.ordinary_assignment("remote_dispatcher", "matrix_a4_then_hotline", "self", True, start_hotline=True)
+
+    def test_remote_right_with_catalog_does_not_grant_ordinary_assignment(self):
+        page, endpoint = self.page_for("remote_only_catalog", "remote_only_ordinary")
+        expect(self.action(page, "Назначить исполнителя")).to_have_count(0)
+        writes = []
+        page.on("request", lambda request: writes.append(request.url) if request.method == "PATCH" else None)
+        result = self.patch_from(page, endpoint + "/start-remote-work", self.action(page, HOTLINE))
+        self.assertEqual(writes, [endpoint + "/start-remote-work"])
+        self.assertEqual(result["statuses"][-1]["status"], "at_work")
+
+    def test_ordinary_assignment_rechecks_employee_before_mutation(self):
+        calls = []
+        page, endpoint = self.page_for("assigner", "ordinary_stale", requests=calls)
+        form = self.form(page, "Назначить исполнителя")
+        current_id = ACCOUNTS["workflow"]["actors"]["assigner"]
+        form.get_by_role("combobox", name="Исполнитель", exact=True).select_option(str(current_id))
+        form.get_by_role("textbox", name="Комментарий к переходу").fill("Комментарий сохраняется")
+        mutations = []
+        page.on("request", lambda request: mutations.append(request.url) if request.method == "PATCH" else None)
+
+        def changed_catalog(route):
+            response = route.fetch()
+            rows = response.json()
+            for row in rows:
+                if row["employee_id"] == current_id:
+                    row["enabled"] = False
+            route.fulfill(response=response, json=rows)
+
+        page.route("**/api/admin/admins/", changed_catalog)
+        form.get_by_role("button", name="Подтвердить", exact=True).click()
+        expect(self.panel(page).get_by_text(re.compile("Выбранный сотрудник больше недоступен"))).to_be_visible()
+        self.assertEqual(mutations, [])
+        self.assertNotIn(endpoint.replace(ORIGIN, "") + "/start-remote-work", calls)
+        select = form.get_by_role("combobox", name="Исполнитель", exact=True)
+        expect(select.locator(f'option[value="{current_id}"]')).to_be_disabled()
+        expect(form.get_by_role("textbox", name="Комментарий к переходу")).to_have_value("Комментарий сохраняется")
+        self.panel(page).get_by_role("button", name="Проверить состояние", exact=True).click()
+        expect(self.panel(page).get_by_role("status")).to_be_visible()
+        select.select_option(str(ACCOUNTS["workflow"]["actors"]["peer_worker"]))
+        self.confirm(page, form, endpoint + "/executor")
+        self.assertEqual(mutations, [endpoint + "/executor"])
+
+    def test_ordinary_lost_response_is_confirmed_from_new_history_without_replay(self):
+        page, endpoint = self.page_for("dispatcher", "ordinary_lost")
+        form = self.form(page, "Назначить исполнителя")
+        form.get_by_role("combobox", name="Исполнитель", exact=True).select_option(str(ACCOUNTS["workflow"]["actors"]["dispatcher"]))
+        form.get_by_role("textbox", name="Комментарий к переходу").fill("Сохранённое назначение")
+        calls = []
+
+        def lose_response(route):
+            calls.append(route.request.url)
+            response = route.fetch()
+            self.assertEqual(response.status, 200)
+            route.abort("failed")
+
+        page.route(endpoint + "/executor", lose_response)
+        form.get_by_role("button", name="Подтвердить", exact=True).click()
+        expect(self.panel(page).get_by_role("alert")).to_contain_text("Не удалось подтвердить")
+        expect(form.get_by_role("textbox", name="Комментарий к переходу")).to_have_value("Сохранённое назначение")
+        self.panel(page).get_by_role("button", name="Проверить состояние", exact=True).click()
+        expect(self.panel(page).get_by_role("status")).to_have_text("Исполнитель назначен")
+        self.expect_status(page, "assigned", "Назначено")
+        self.assertEqual(calls, [endpoint + "/executor"])
+
+    def test_changed_ticket_blocks_stale_assignment_and_preserves_comment(self):
+        page, endpoint = self.page_for("dispatcher", "ordinary_ticket_changed")
+        form = self.form(page, "Назначить исполнителя")
+        form.get_by_role("combobox", name="Исполнитель", exact=True).select_option(str(ACCOUNTS["workflow"]["actors"]["dispatcher"]))
+        form.get_by_role("textbox", name="Комментарий к переходу").fill("Не терять комментарий")
+        self.ordinary_assignment("assigner", "ordinary_ticket_changed", "other", False)
+        writes = []
+        page.on("request", lambda request: writes.append(request.url) if request.method == "PATCH" else None)
+        form.get_by_role("button", name="Подтвердить", exact=True).click()
+        expect(self.panel(page).get_by_role("alert")).to_contain_text("Состояние заявки изменилось")
+        expect(form.get_by_role("textbox", name="Комментарий к переходу")).to_have_value("Не терять комментарий")
+        self.assertEqual(writes, [])
+
+    def test_ordinary_assignment_preserves_form_on_denial_and_network_failure(self):
+        page, endpoint = self.page_for("assigner", "ordinary_errors")
+        form = self.form(page, "Назначить исполнителя")
+        actor_id = ACCOUNTS["workflow"]["actors"]["assigner"]
+        form.get_by_role("combobox", name="Исполнитель", exact=True).select_option(str(actor_id))
+        patches = []
+
+        def denied(route):
+            patches.append(route.request.url)
+            route.fulfill(status=403, json={"detail": "Synthetic permission denial"})
+
+        page.route(endpoint + "/executor", denied)
+        form.get_by_role("button", name="Подтвердить", exact=True).click()
+        expect(self.panel(page).get_by_role("alert").filter(has_text=re.compile("Нет права"))).to_be_visible()
+        expect(form.get_by_role("combobox", name="Исполнитель", exact=True)).to_have_value(str(actor_id))
+        page.unroute(endpoint + "/executor", denied)
+
+        def disconnected(route):
+            patches.append(route.request.url)
+            route.abort("failed")
+
+        page.route(endpoint + "/executor", disconnected)
+        form.get_by_role("button", name="Подтвердить", exact=True).click()
+        expect(self.panel(page).get_by_role("alert").filter(has_text=re.compile("неизвест|Не удалось подтвердить"))).to_be_visible()
+        expect(form.get_by_role("combobox", name="Исполнитель", exact=True)).to_have_value(str(actor_id))
+        self.assertEqual(patches, [endpoint + "/executor", endpoint + "/executor"])
+
     def test_assigned_worker_finishes_and_reviewer_completes(self):
         dispatcher, endpoint = self.page_for("dispatcher", "lifecycle")
         self.expect_status(dispatcher, "created", "Создана")
@@ -151,7 +328,7 @@ class BrowserI3(unittest.TestCase):
         expect(field.get_by_role("option", name="Исполнитель И3", exact=True)).to_be_attached()
         expect(field.get_by_role("option", name="Внешний Оператор", exact=False)).to_have_count(0)
         expect(field.get_by_role("option", name="Отключённый Исполнитель", exact=False)).to_have_count(0)
-        expect(field.get_by_role("option", name="Диспетчер И3", exact=False)).to_have_count(0)
+        expect(field.get_by_role("option", name="Диспетчер И3 (вы)", exact=True)).to_have_count(1)
         field.select_option(str(worker_id))
         assigned = self.confirm(dispatcher, form, endpoint + "/executor")
         self.assertEqual(assigned["current_executor_id"], worker_id)
@@ -383,6 +560,9 @@ if __name__ == "__main__":
             not (credentials.parent / "test.sqlite3").is_file() or credentials.name != "credentials.json"):
         parser.error("use the disposable loopback fixture credentials")
     ACCOUNTS = json.loads(credentials.read_text(encoding="utf-8"))
+    if (not os.environ.get("BACKEND_ROOT") or not os.environ.get("BACKEND_SHA") or
+            ACCOUNTS.get("backend") != {"root": str(Path(os.environ["BACKEND_ROOT"]).resolve()), "sha": os.environ["BACKEND_SHA"]}):
+        parser.error("fixture must match explicit BACKEND_ROOT and BACKEND_SHA")
     if not isinstance(ACCOUNTS.get("workflow"), dict):
         parser.error("use credentials from --serve-i3")
     unittest.main(argv=[__file__, *options.tests], verbosity=2)

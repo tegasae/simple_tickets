@@ -4,7 +4,7 @@ import test from 'node:test';
 import { createWorkflowApi, workflowPayload } from '../src/api/resources/workflow.js';
 import { ApiError } from '../src/api/transport.js';
 import {
-  allowedExecutors, availableActions, defaultWorkMode, workModes,
+  allowedExecutors, availableActions, canAssignExecutor, defaultWorkMode, workModes,
 } from '../src/features/tickets/workflow/policy.js';
 
 const TICKET_ID = 24;
@@ -124,7 +124,7 @@ test('one workflow mutation is observed without transport replay or read on unkn
   assert.equal(count, 1);
 });
 
-test('ordinary assignment uses the Admin catalog, matches department, excludes self and keeps disabled data readable', async () => {
+test('ordinary assignment uses employee IDs, department and permissions without requiring a candidate login', async () => {
   const admin = (id, departmentId, enabled, enabledLogin = true) => ({
     employee_id: id, department_id: departmentId, enabled, enabled_login: enabledLogin,
     first_name: 'Имя', last_name: '', job_title: '',
@@ -143,7 +143,7 @@ test('ordinary assignment uses the Admin catalog, matches department, excludes s
   });
   const accepted = ticket('accepted');
   assert.deepEqual(await api.admins(), catalog);
-  assert.deepEqual(allowedExecutors(accepted, catalog, { actorId: ACTOR }), [catalog[1]]);
+  assert.deepEqual(allowedExecutors(accepted, catalog, rules(['ticket.assign_executor', 'admin.view'])), [catalog[0], catalog[1]]);
   assert.deepEqual(allowedExecutors(ticket('accepted', { department_id: 0 }), catalog, { actorId: ACTOR }), []);
   assert.deepEqual(allowedExecutors(accepted, catalog, {}), []);
   assert.deepEqual(availableActions(accepted, rules(['ticket.assign_executor'])), []);
@@ -152,6 +152,54 @@ test('ordinary assignment uses the Admin catalog, matches department, excludes s
   assert.deepEqual(availableActions(atWork(OTHER), rules(['ticket.assign_executor', 'admin.view'])), ['assign']);
   const denied = createWorkflowApi({ get: async () => { throw new ApiError(403); } });
   await assert.rejects(denied.admins(), { status: 403 });
+});
+
+test('ordinary selection has the same common rules for current employee and colleague, independent of recommendation and work rights', () => {
+  const standard = ['ticket.assign_executor', 'admin.view'];
+  const remote = [...standard, 'ticket.at_work_remote'];
+  const admins = [ACTOR, OTHER].map((employee_id) => ({ employee_id, enabled: true, department_id: DEPARTMENT }));
+  const permittedStatuses = new Set(['accepted', 'deferred', 'assigned', 'paused', 'ready_for_review']);
+  for (const status of ['created', 'created_from_request_user', 'created_from_ticket_user', 'accepted', 'deferred',
+    'assigned', 'at_work', 'paused', 'ready_for_review', 'executed', 'rejected', 'cancelled', 'suspended', 'confirmed_by_user']) {
+    for (const recommended of [false, true]) {
+      for (const executor of [0, ACTOR, OTHER]) {
+        const row = ticket(status, { remote_work_recommended: recommended, current_executor_id: executor });
+        const expected = permittedStatuses.has(status) || (status === 'at_work' && executor === OTHER);
+        for (const rights of [standard, remote, [...standard, 'ticket.at_work']]) {
+          for (const candidate of [ACTOR, OTHER]) {
+            assert.equal(canAssignExecutor(row, candidate, rules(rights)), expected, `${status}/${recommended}/${executor}/${candidate}`);
+          }
+          assert.deepEqual(allowedExecutors(row, admins, rules(rights)), expected ? admins : []);
+        }
+      }
+    }
+  }
+  const row = ticket('accepted', { remote_work_recommended: true });
+  for (const rights of [[], ['ticket.at_work_remote', 'admin.view'],
+    ['ticket.at_work_remote', 'ticket.assign_executor']]) {
+    assert.equal(canAssignExecutor(row, ACTOR, rules(rights)), false);
+  }
+  assert.deepEqual(allowedExecutors(row, admins, rules(remote)), admins);
+  assert.deepEqual(allowedExecutors(row, [{ ...admins[0], enabled: false }, { ...admins[1], department_id: 99 }], rules(remote)), []);
+  assert.equal(canAssignExecutor({ ...row, is_closed: true }, ACTOR, rules(remote)), false);
+  assert.equal(canAssignExecutor({ ...row, department_id: 0 }, ACTOR, rules(remote)), false);
+  assert.equal(canAssignExecutor(row, ACTOR, rules(remote, null)), false);
+  assert.equal(canAssignExecutor(row, 0, rules(remote)), false);
+});
+
+test('ordinary current-employee assignment and hotline use separate requests and results', async () => {
+  const calls = [];
+  const api = createWorkflowApi({ mutate: async (path, request) => {
+    calls.push({ path, json: request.json });
+    return ticket(path.endsWith('/executor') ? 'assigned' : 'at_work', { current_executor_id: ACTOR });
+  } });
+  for (const id of [OTHER, ACTOR]) {
+    const result = await api.execute(TICKET_ID, 'assign', { executor_id: id });
+    assert.equal(result.statuses.at(-1).status, 'assigned');
+  }
+  assert.deepEqual(calls, [OTHER, ACTOR].map((id) => ({ path: `/admin/tickets/${TICKET_ID}/executor`, json: { executor_id: id } })));
+  assert.equal((await api.execute(TICKET_ID, 'startRemoteWork')).statuses.at(-1).status, 'at_work');
+  assert.equal(calls.at(-1).path, `/admin/tickets/${TICKET_ID}/start-remote-work`);
 });
 
 test('intake, deferral, and review follow exact action rights and valid statuses', () => {

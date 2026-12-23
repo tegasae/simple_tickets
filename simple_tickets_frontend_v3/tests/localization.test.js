@@ -15,6 +15,13 @@ const options = [
 const catalog = { version: 1, defaultLanguage: 'ru-RU', languages: options };
 const dict = (messages, language = 'en-US') => ({ version: 1, language, messages });
 
+test('official Russian application name is present in fallback and runtime dictionary', async () => {
+  assert.equal(referenceMessages['app.name'], 'Простые заявки');
+  const russian = JSON.parse(await readFile(new URL('../public/config/locales/ru-RU.json', import.meta.url), 'utf8'));
+  assert.equal(russian.messages['app.name'], 'Простые заявки');
+  assert.equal(validateDictionary(russian, 'ru-RU')['workflow.currentEmployee'], '{name} (вы)');
+});
+
 test('catalog accepts canonical language IDs and labels as text', () => {
   const config = validateLanguageCatalog(catalog);
   assert.deepEqual(config, {
