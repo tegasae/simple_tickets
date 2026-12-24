@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
-import { ErrorPanel, RouteLink, StatePanel } from "../../app/layout.jsx";
+import { CreateAction, ErrorPanel, RouteLink, StatePanel } from "../../app/layout.jsx";
 import { queueOptions, queuePath, sizeOptions } from "../../app/routes.js";
 import { useEntityNames } from "../../app/EntityReads.jsx";
 import { entityLabel } from "../../shared/entityNames.js";
@@ -20,8 +20,16 @@ function SortHeading({ column, route, updateRoute }) {
   );
 }
 
+function revealTicketLink(target) {
+  const bounds = target.getBoundingClientRect();
+  const headerBottom = document.querySelector(".top-bar")?.getBoundingClientRect().bottom ?? 0;
+  if (bounds.top < headerBottom + 6 || bounds.bottom > window.innerHeight - 6) {
+    target.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+}
+
 export default function QueuePage({
-  route, result, navigate, updateRoute, criteria, setCriteria, openTicket, returnFocus, onFocusRestored, canHotline,
+  route, result, navigate, updateRoute, criteria, setCriteria, openTicket, returnFocus, onFocusRestored, canHotline, canCreate,
 }) {
   const rows = useMemo(() => (result.data ?? []).map(normalizeTicket), [result.data]);
   const clientIds = useMemo(() => rows.map((row) => row.client_id), [rows]);
@@ -61,11 +69,26 @@ export default function QueuePage({
     if (target) {
       window.scrollTo(0, returnFocus.scroll);
       target.focus({ preventScroll: true });
+      revealTicketLink(target);
     } else {
       heading.current?.focus();
     }
     onFocusRestored();
   }, [returnFocus, result.phase, onFocusRestored]);
+
+  useLayoutEffect(() => {
+    if (!table.current) return;
+    const revealFocused = () => {
+      const focusedLink = table.current?.querySelector(".ticket-link:focus");
+      if (focusedLink) revealTicketLink(focusedLink);
+    };
+    const observer = new ResizeObserver(revealFocused);
+    observer.observe(table.current);
+    const header = document.querySelector(".top-bar");
+    if (header) observer.observe(header);
+    window.addEventListener("resize", revealFocused);
+    return () => { observer.disconnect(); window.removeEventListener("resize", revealFocused); };
+  }, [result.phase, hasRows]);
 
   function apply(patch) {
     setCriteria((value) => ({ ...value, ...patch }));
@@ -94,7 +117,9 @@ export default function QueuePage({
 
   return (
     <section aria-labelledby="queue-heading">
-      <header className="page-head"><h1 ref={heading} id="queue-heading" tabIndex={-1}>{t("queue.title")}</h1></header>
+      <header className="page-head"><h1 ref={heading} id="queue-heading" tabIndex={-1}>{t("queue.title")}</h1>
+        {canCreate && <CreateAction href="/tickets/new" navigate={navigate} labelKey="ticketForm.createSubmit" />}
+      </header>
       <nav className="queue-tabs" aria-label={t("queue.areas")}>
         {queueOptions.filter((queue) => queue !== "hotline" || canHotline).map((queue) => (
           <RouteLink key={queue} href={queuePath({ ...route, queue, number: 1 })} navigate={navigate}

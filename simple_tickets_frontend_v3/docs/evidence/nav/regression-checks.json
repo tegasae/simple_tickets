@@ -1,0 +1,86 @@
+{
+  "frontend": {
+    "branch": "frontend_new",
+    "baseSha": "481cd5179053b283a0e5f4bcd3585a30205d02aa",
+    "version": "0.1.0",
+    "uncommitted": true
+  },
+  "backend": {
+    "sha": "f5a45cd6e1b7c9136fa9fe33024962dee94c0132",
+    "separateCleanSnapshot": true
+  },
+  "versions": {
+    "node": "24.22.3",
+    "npm": "11.19.1",
+    "react": "19.2.8",
+    "vite": "8.1.5",
+    "python": "3.14.10",
+    "fastapi": "0.143.0",
+    "pydantic": "2.14.1",
+    "uvicorn": "0.54.0",
+    "httpx": "0.29.0",
+    "playwright": "1.66.1",
+    "chromium": "156.0.8078.79"
+  },
+  "unit": {
+    "tests": 84,
+    "result": "PASS"
+  },
+  "build": "PASS",
+  "checks": {
+    "contract": {
+      "tests": 28,
+      "seconds": 51.475,
+      "result": "PASS"
+    },
+    "browser_smoke": {
+      "tests": 8,
+      "seconds": 15.106,
+      "result": "PASS"
+    },
+    "browser_appearance": {
+      "tests": 2,
+      "seconds": 17.704,
+      "result": "PASS"
+    },
+    "browser_i2": {
+      "tests": 8,
+      "seconds": 15.794,
+      "result": "PASS"
+    },
+    "browser_i3": {
+      "tests": 17,
+      "seconds": 142.353,
+      "result": "PASS"
+    },
+    "browser_i4": {
+      "tests": 10,
+      "seconds": 31.64,
+      "result": "PASS"
+    },
+    "browser_ux": {
+      "tests": 12,
+      "seconds": 66.2,
+      "result": "PASS"
+    },
+    "browser_navigation": {
+      "tests": 11,
+      "seconds": 37.031,
+      "result": "PASS"
+    }
+  },
+  "regressionBrowserTests": 57,
+  "totalBrowserTests": 68,
+  "git": {
+    "branch": "frontend_new",
+    "head": "481cd5179053b283a0e5f4bcd3585a30205d02aa",
+    "originFrontendNew": "481cd5179053b283a0e5f4bcd3585a30205d02aa",
+    "originMain": "f5a45cd6e1b7c9136fa9fe33024962dee94c0132",
+    "changedFiles": 60,
+    "stagedFiles": 0,
+    "allChangesInsideFrontendV3": true,
+    "backendSnapshotClean": true,
+    "packageManifestsUnchanged": true,
+    "forbiddenArtifactsFound": false
+  }
+}

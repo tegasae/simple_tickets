@@ -110,6 +110,7 @@ class BrowserI2(unittest.TestCase):
         self.assert_ticket(page, 1, "Проверка печати")
         expect(page.get_by_role("button", name="Редактировать заявку")).to_have_count(0)
         expect(page.get_by_role("form", name="Добавить комментарий")).to_have_count(0)
+        expect(page.get_by_role("link", name="Создать заявку", exact=True)).to_have_count(0)
         expect(page.get_by_role("link", name="Новая заявка", exact=True)).to_have_count(0)
 
     def test_two_drafts_survive_linked_navigation_and_save_and_dirty_close(self):
@@ -119,7 +120,7 @@ class BrowserI2(unittest.TestCase):
         first_draft = synthetic_text("Правка первой заявки в I2")
         self.open_editor(page).get_by_label("Описание", exact=True).fill(first_draft)
 
-        page.get_by_role("link", name="Заявки", exact=True).click()
+        page.get_by_role("navigation", name="Основная навигация").get_by_role("link", name="Открытые", exact=True).click()
         self.open_queue_ticket(page, "Очередь поддержки")
         second_draft = "Отдельный черновик второй заявки"
         self.open_editor(page).get_by_label("Описание", exact=True).fill(second_draft)
@@ -178,7 +179,7 @@ class BrowserI2(unittest.TestCase):
         self.assertEqual(saved.value.status, 200)
         self.assertEqual(saved.value.json()["description"], value)
         expect(workspace).to_have_count(0)
-        expect(page.get_by_role("heading", name="Заявки", exact=True)).to_be_visible()
+        expect(page.get_by_role("heading", level=1, name="Заявки", exact=True)).to_be_visible()
         self.open_queue_ticket(page, "Очередь поддержки")
         expect(page.get_by_text(value, exact=True)).to_be_visible()
 

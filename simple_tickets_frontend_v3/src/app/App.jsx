@@ -20,6 +20,7 @@ import { errorText, getMessageRevision, subscribeMessages, t } from "../shared/i
 import { ErrorPanel, RouteLink, Shell, StatePanel } from "./layout.jsx";
 import LoginPage from "./LoginPage.jsx";
 import { directoryPath, queuePath, readRoute, relatedPath, ticketPath } from "./routes.js";
+import { buildNavigation, directoryNavigation, navigationHome } from "./navigation.js";
 import { EntityReads } from "./EntityReads.jsx";
 import { useRemoteData } from "./useRemoteData.js";
 
@@ -28,14 +29,6 @@ function currentRoute() {
 }
 
 const initialCriteria = { draft: "", search: "", status: "", urgency: "", filtersOpen: false };
-
-function directoryNavigation(permissions) {
-  return Object.entries(DIRECTORIES).flatMap(([resource, { labelKey }]) => {
-    if (canDirectory(resource, "read", permissions)) return [{ href: directoryPath(resource), labelKey, resource }];
-    if (!canDirectory(resource, "create", permissions)) return [];
-    return [{ href: directoryPath(resource, "create"), labelKey: `directory.create.${resource}`, resource }];
-  });
-}
 
 function QueueResource({ api, route, ...props }) {
   const hotline = route.queue === "hotline";
@@ -110,7 +103,7 @@ function Workspace({ session, snapshot, route, navigate, appearance }) {
   }, [onChanged]);
   const mutations = useDirectoryMutations(directoryApi, session, onDirectoryChanged);
   const directories = useMemo(() => directoryNavigation(permissions), [permissions]);
-  const home = canView ? queuePath() : canCreate ? "/tickets/new" : directories[0]?.href ?? queuePath();
+  const home = navigationHome(permissions);
   const roleHome = directories.find(({ resource }) => resource === "adminRoles" || resource === "userRoles")?.href;
   const directoryRoute = route.page === "directory" ? route : route.page === "roleIndex" && roleHome ? readRoute(roleHome) : null;
   useEffect(() => {
@@ -351,7 +344,7 @@ function Workspace({ session, snapshot, route, navigate, appearance }) {
   } else if (route.page === "queue" || route.page === "login") {
     const activeRoute = route.page === "login" ? readRoute("/tickets") : route;
     content = <QueueResource key={`${activeRoute.queue}:${queueRevision}`} api={api} route={activeRoute} criteria={criteria} setCriteria={setCriteria}
-      returnFocus={returnFocus} onFocusRestored={onFocusRestored} canHotline={canHotline}
+      returnFocus={returnFocus} onFocusRestored={onFocusRestored} canHotline={canHotline} canCreate={canCreate}
       navigate={navigate} updateRoute={updateRoute} openTicket={openTicket} />;
   } else {
     content = <StatePanel title={t("error.notFound")} page>
@@ -359,9 +352,8 @@ function Workspace({ session, snapshot, route, navigate, appearance }) {
     </StatePanel>;
   }
 
-  return <Shell canView={canView && !checkingPermissions} canCreate={canCreate && !checkingPermissions}
-    directoryLinks={checkingPermissions ? [] : directories} activeDirectory={directoryRoute?.clientId ? "clients" : directoryRoute?.resource}
-    queueHref={queueHref} navigate={navigate}
+  return <Shell navigationGroups={buildNavigation({ permissions, checkingPermissions, route, queueHref })}
+    actorId={actorId} navigate={navigate}
     appearance={appearance} storageAvailable={snapshot.storageAvailable} onLogout={() => session.logout()}>
     {canView && !checkingPermissions && <WorkTabs ids={work.openIds} activeId={ticket} record={work.record} navigate={navigate} requestClose={requestClose} />}
     {canView && !checkingPermissions && route.page === "queue" && removedTicket && <p role="status">{t("workflow.ticketRemoved", { id: removedTicket })}</p>}

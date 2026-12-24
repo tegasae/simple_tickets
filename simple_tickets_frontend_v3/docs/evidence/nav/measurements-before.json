@@ -1,0 +1,14 @@
+{
+  "1366x768": {
+    "headerHeight": 141.859375,
+    "tableHeadingTop": 420.78125,
+    "fullyVisibleRows": 4,
+    "rowHeight": 65.40625
+  },
+  "1920x1080": {
+    "headerHeight": 141.859375,
+    "tableHeadingTop": 420.78125,
+    "fullyVisibleRows": 8,
+    "rowHeight": 65.40625
+  }
+}

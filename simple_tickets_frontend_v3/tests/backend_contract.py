@@ -58,12 +58,13 @@ def seed_profiles(uow, profiles, accounts, actor_ids):
     from src.domain.rbac.role_new import Role
 
     for profile, (name, permissions, department_id) in profiles.items():
-        role = uow.roles_admin.save(Role.create(name=name, permissions=permissions))
+        role = uow.roles_admin.save(Role.create(name=name, permissions=permissions)) if permissions else None
         login = {"username": "qa" + secrets.token_hex(6), "password": "Aa1!" + secrets.token_hex(12)}
         actor = Admin.create(
             first_name=name, login=login["username"], password=login["password"], department_id=department_id,
         )
-        actor.grant_role(role.role_id)
+        if role is not None:
+            actor.grant_role(role.role_id)
         actor_ids[profile] = uow.admins.save(actor).employee_id
         accounts[profile] = login
 
@@ -304,7 +305,7 @@ def seed_ux(uow, refs, accounts, actor_ids):
     }
 
 
-def seed_database(database, *, workflow=False, management=False, ux=False):
+def seed_database(database, *, workflow=False, management=False, ux=False, nav=False):
     from src.adapters.uow.sqlite_unit_of_work import SQLiteUnitOfWork
     from src.domain.client import Client
     from src.domain.department import Department
@@ -389,12 +390,30 @@ def seed_database(database, *, workflow=False, management=False, ux=False):
             workflow_data = seed_workflow(uow, references, accounts, actor_ids) if workflow else None
             management_data = seed_management(uow, references, accounts, actor_ids) if management else None
             ux_data = seed_ux(uow, references, accounts, actor_ids) if ux else None
+            if nav:
+                seed_profiles(uow, {
+                    "nav_operator": ("Навигация Все права", set(AdminPermission), references.department),
+                    "nav_other": ("Навигация Другой сотрудник", set(AdminPermission), references.department),
+                    "nav_reader": ("Навигация Читатель", {AdminPermission.TICKET_VIEW, AdminPermission.CLIENT_VIEW,
+                        AdminPermission.USER_VIEW, AdminPermission.ADMIN_VIEW, AdminPermission.DEPARTMENT_VIEW}, references.department),
+                    "nav_ticket_create": ("Навигация Только заявка", {AdminPermission.TICKET_CREATED, AdminPermission.CLIENT_VIEW}, references.department),
+                    "nav_client_create": ("Навигация Только клиент", {AdminPermission.CLIENT_CREATE}, references.department),
+                    "nav_user_create": ("Навигация Только пользователь клиента", {AdminPermission.USER_OPERATION}, references.department),
+                    "nav_admin_create": ("Навигация Только сотрудник", {AdminPermission.ADMIN_OPERATION}, references.department),
+                    "nav_department_create": ("Навигация Только отдел", {AdminPermission.DEPARTMENT_OPERATION}, references.department),
+                    "nav_none": ("Навигация Без прав", set(), references.department),
+                }, accounts, actor_ids)
+                for number in range(40):
+                    row = Ticket.create(client_id=references.client, admin_id=actor_ids["nav_operator"],
+                        text_of_ticket=f"Навигация синтетическая заявка {number + 1:02d}", department_id=references.department)
+                    row.accept(actor_employee_id=actor_ids["nav_operator"])
+                    uow.tickets.save(row)
 
     return accounts, tuple(ticket_ids), references, workflow_data, management_data, ux_data
 
 
 @contextmanager
-def isolated_application(*, workflow=False, management=False, ux=False):
+def isolated_application(*, workflow=False, management=False, ux=False, nav=False):
     if REPO is None or BACKEND_SHA is None:
         raise RuntimeError("A verified main snapshot must be selected before creating the fixture")
     # Change cwd before importing Settings so the checkout's .env is never read.
@@ -402,7 +421,7 @@ def isolated_application(*, workflow=False, management=False, ux=False):
         directory = Path(temporary)
         database = directory / "test.sqlite3"
         accounts, ticket_ids, references, workflow_data, management_data, ux_data = seed_database(
-            database, workflow=workflow, management=management, ux=ux,
+            database, workflow=workflow, management=management, ux=ux, nav=nav,
         )
         previous_directory = Path.cwd()
         with patch.dict(os.environ, {"DATABASE_URL": str(database), "SECRET_KEY": secrets.token_hex(32)}):
@@ -1163,10 +1182,10 @@ class BackendManagementContract(ContractCase):
         self.assertTrue(self.send("GET", f"users/{self.refs['user']}", reader))
 
 
-def serve_fixture(*, workflow=False, management=False, ux=False, port=18080):
+def serve_fixture(*, workflow=False, management=False, ux=False, nav=False, port=18080):
     import uvicorn
 
-    with isolated_application(workflow=workflow, management=management, ux=ux) as fixture:
+    with isolated_application(workflow=workflow, management=management, ux=ux, nav=nav) as fixture:
         credentials = fixture.directory / "credentials.json"
         fd = os.open(credentials, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as output:
@@ -1178,6 +1197,8 @@ def serve_fixture(*, workflow=False, management=False, ux=False, port=18080):
                 data["management"] = fixture.management
             if ux:
                 data["ux"] = fixture.ux
+            if nav:
+                data["navigation"] = {"actors": fixture.workflow["actors"], "references": fixture.ux["references"]}
             json.dump(data, output, ensure_ascii=False)
         print(f"Loopback fixture on 127.0.0.1:{port}; private credentials file: {credentials}", flush=True)
         uvicorn.run(fixture.app, host="127.0.0.1", port=port, access_log=False, log_level="warning")
@@ -1191,6 +1212,7 @@ def main():
     mode.add_argument("--serve-i3", action="store_true", help="Run the loopback API fixture with workflow cases")
     mode.add_argument("--serve-i4", action="store_true", help="Run the loopback API fixture with management cases")
     mode.add_argument("--serve-ux", action="store_true", help="Run the loopback API fixture for targeted UX cases")
+    mode.add_argument("--serve-nav", action="store_true", help="Run all synthetic fixtures plus NAV permission profiles")
     parser.add_argument("--port", type=int, default=18080, choices=(18080, 18081),
                         help="Loopback API fixture port")
     parser.add_argument("--backend-root", type=Path, default=os.environ.get("BACKEND_ROOT"),
@@ -1218,8 +1240,9 @@ def main():
         parser.error("backend-root must contain the backend and its schema")
     sys.dont_write_bytecode = True
     sys.path.insert(0, str(REPO))
-    if args.serve or args.serve_i3 or args.serve_i4 or args.serve_ux:
-        serve_fixture(workflow=args.serve_i3, management=args.serve_i4, ux=args.serve_ux, port=args.port)
+    if args.serve or args.serve_i3 or args.serve_i4 or args.serve_ux or args.serve_nav:
+        serve_fixture(workflow=args.serve_i3 or args.serve_nav, management=args.serve_i4 or args.serve_nav,
+                      ux=args.serve_ux or args.serve_nav, nav=args.serve_nav, port=args.port)
         return 0
     cases = (BackendContract, BackendWriteContract, BackendWorkflowContract, BackendManagementContract)
     tests = unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromTestCase(case) for case in cases)

@@ -1,0 +1,66 @@
+{
+  "backend": {
+    "root": "/workspace/simple_tickets_backend_main_f5a45cd",
+    "sha": "f5a45cd6e1b7c9136fa9fe33024962dee94c0132"
+  },
+  "origin": "http://127.0.0.1:5175",
+  "testsRun": 11,
+  "failures": 0,
+  "errors": 0,
+  "skipped": 0,
+  "metrics": {
+    "zoom": {
+      "factor": 2,
+      "before": {
+        "width": 1366,
+        "dpr": 1
+      },
+      "after": {
+        "width": 683,
+        "dpr": 2
+      },
+      "method": "chrome://settings/appearance select#zoomLevel"
+    },
+    "reflow": {
+      "viewports": [
+        [
+          1366,
+          768
+        ],
+        [
+          1920,
+          1080
+        ],
+        [
+          320,
+          768
+        ]
+      ],
+      "themes": [
+        "classic",
+        "onec",
+        "futuristic",
+        "barbie"
+      ],
+      "language": "synthetic runtime en-US + production ru-RU",
+      "longBrandAndEveryNavigationLabel": true,
+      "pageOverflow": false
+    },
+    "returnFocus": {
+      "viewport": [
+        320,
+        768
+      ],
+      "rowTop": 729.953125,
+      "rowBottom": 759.953125,
+      "outlineExtent": 6,
+      "outlineBottom": 765.953125,
+      "keyboardFocusVisible": true,
+      "headerBottom": 120.375,
+      "scrollY": 961,
+      "desktopScrollBefore": 0,
+      "desktopScrollAfter": 0,
+      "emptySearchThenReset": true
+    }
+  }
+}

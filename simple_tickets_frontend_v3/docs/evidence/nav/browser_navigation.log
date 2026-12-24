@@ -1,0 +1,17 @@
+test_actual_browser_zoom_200_percent (__main__.BrowserNavigation.test_actual_browser_zoom_200_percent) ... ok
+test_collapse_preferences_reload_actor_isolation_and_storage_failure (__main__.BrowserNavigation.test_collapse_preferences_reload_actor_isolation_and_storage_failure) ... ok
+test_four_groups_icons_active_nested_routes_and_one_create_action (__main__.BrowserNavigation.test_four_groups_icons_active_nested_routes_and_one_create_action) ... ok
+test_mobile_dialog_escape_trap_selection_and_focus (__main__.BrowserNavigation.test_mobile_dialog_escape_trap_selection_and_focus) ... ok
+test_mobile_dialog_resize_closes_and_restores_visible_main_focus (__main__.BrowserNavigation.test_mobile_dialog_resize_closes_and_restores_visible_main_focus) ... ok
+test_permission_profiles_and_direct_creation_without_list_reads (__main__.BrowserNavigation.test_permission_profiles_and_direct_creation_without_list_reads) ... ok
+test_permissions_loading_never_exposes_navigation (__main__.BrowserNavigation.test_permissions_loading_never_exposes_navigation) ... ok
+test_themes_languages_long_labels_and_reflow (__main__.BrowserNavigation.test_themes_languages_long_labels_and_reflow) ... ok
+test_tooltips_hover_focus_escape_and_sticky_skip_focus (__main__.BrowserNavigation.test_tooltips_hover_focus_escape_and_sticky_skip_focus) ... ok
+test_two_ticket_draft_queue_filters_history_and_no_writes (__main__.BrowserNavigation.test_two_ticket_draft_queue_filters_history_and_no_writes) ... ok
+test_withdrawn_permissions_do_not_restore_previous_privileged_navigation (__main__.BrowserNavigation.test_withdrawn_permissions_do_not_restore_previous_privileged_navigation) ... ok
+
+----------------------------------------------------------------------
+Ran 11 tests in 37.031s
+
+OK
+Actual browser zoom 200%: CSS width 1366 -> 683; DPR 1 -> 2

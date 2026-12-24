@@ -36,3 +36,14 @@
 .appearance-status:empty {
   position: absolute;
 }
+
+.top-inner .appearance-controls { gap: .25rem .65rem; }
+.top-inner .appearance-control { display: flex; align-items: center; gap: .35rem; inline-size: auto; }
+.top-inner .appearance-control select { inline-size: 8rem; }
+.top-inner .appearance-status { max-inline-size: 24rem; }
+
+@media (max-width: 56rem) {
+  .top-inner .appearance-controls { flex: 1 1 100%; order: 3; }
+  .top-inner .appearance-control { flex: 1 1 12rem; }
+  .top-inner .appearance-control select { flex: 1; min-inline-size: 0; }
+}

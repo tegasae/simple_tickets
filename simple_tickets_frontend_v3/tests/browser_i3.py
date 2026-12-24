@@ -411,8 +411,7 @@ class BrowserI3(unittest.TestCase):
 
     def test_hotline_lost_response_is_reconciled_without_replay(self):
         page, endpoint = self.page_for("hotline", "hotline")
-        page.get_by_role("link", name="Заявки", exact=True).click()
-        page.get_by_role("link", name="Горячая линия", exact=True).click()
+        page.get_by_role("navigation", name="Основная навигация").get_by_role("link", name="Горячая линия", exact=True).click()
         ticket = ACCOUNTS["workflow"]["tickets"]["hotline"]
         row = page.get_by_role("row").filter(has_text=ticket["title"])
         expect(row).to_be_visible()

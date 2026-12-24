@@ -89,3 +89,18 @@ python -B tests/browser_appearance.py '<путь к credentials.json>'
 ```bash
 python -B tests/browser_performance.py --dist dist
 ```
+
+## Навигация NAV-01–05
+
+[Отчёт и сравнение до/после](docs/NAVIGATION_ITERATION_REPORT.md) · [Инструкция сотрудника](docs/user/04_INTERFACE.md).
+
+Новый браузерный набор проверяет меню, права, create-only, черновики, темы и адаптивность. Запускайте на отдельной синтетической NAV-фикстуре; переменные BACKEND_ROOT/BACKEND_SHA обязательны и должны указывать на чистый отдельный снимок main. В другом терминале запустите preview с BACKEND_BASE_URL этого API, как в примере выше.
+
+```bash
+export BACKEND_ROOT=/absolute/path/to/clean-main-snapshot
+export BACKEND_SHA=f5a45cd6e1b7c9136fa9fe33024962dee94c0132
+python -B tests/backend_contract.py --serve-nav
+python -B tests/browser_navigation.py '<путь к credentials.json>'
+```
+
+Для независимого preview допускается `--origin http://127.0.0.1:5175` и fixture `--port 18081`. Набор проверяет настоящий browser zoom 200% штатной настройкой Chromium `chrome://settings/appearance` в одноразовом профиле. Проверяются уменьшение CSS viewport вдвое и удвоение DPR; простое сужение viewport не засчитывается как масштабирование.

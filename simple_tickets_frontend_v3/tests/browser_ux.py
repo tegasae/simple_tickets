@@ -313,8 +313,7 @@ class BrowserUX(unittest.TestCase):
         expect(edit.get_by_role("checkbox", name=RECOMMENDED, exact=True)).not_to_be_checked()
         self.assertFalse(any(method == "PATCH" for method, _ in calls), "opening a saved record wrote to the API")
 
-        page.get_by_role("link", name="Заявки", exact=True).click()
-        page.get_by_role("link", name="Горячая линия", exact=True).click()
+        page.get_by_role("navigation", name="Основная навигация").get_by_role("link", name="Горячая линия", exact=True).click()
         table = page.get_by_role("table", name="Заявки", exact=True)
         recommended = tickets[True]
         recommended_id = recommended["ticket_id"]
@@ -431,7 +430,7 @@ class BrowserUX(unittest.TestCase):
         self.show_employee_row(page, CONTACT)
         expect(page.get_by_role("row").filter(has_text="Галина Контакт")).to_have_count(0)
         self.capture(page, "03-client-employees.png")
-        page.get_by_role("link", name="Добавить сотрудника", exact=True).click()
+        page.get_by_role("link", name="Создать пользователя", exact=True).click()
         expect(page).to_have_url(ORIGIN + self.employees + "/new")
         add = page.get_by_role("form", name="Добавить сотрудника")
         expect(add.get_by_text(CLIENT, exact=True)).to_be_visible()
@@ -492,7 +491,7 @@ class BrowserUX(unittest.TestCase):
         expect(read_only.get_by_role("row").filter(has_text=REQUESTER)).to_be_visible()
         self.assertIn(("GET", f"/api/admin/users/client/{self.references['client']}"), calls)
         self.assertNotIn(("GET", "/api/admin/users/"), calls)
-        expect(read_only.get_by_role("link", name="Добавить сотрудника", exact=True)).to_have_count(0)
+        expect(read_only.get_by_role("link", name="Создать пользователя", exact=True)).to_have_count(0)
         foreign = self.references["other_contact"]
         read_only.goto(ORIGIN + self.employees + f"/{foreign}")
         expect(read_only.get_by_role("alert").first).to_be_visible()

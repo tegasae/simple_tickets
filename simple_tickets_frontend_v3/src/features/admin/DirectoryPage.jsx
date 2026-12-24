@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useEntityCatalog, useEntityNames } from "../../app/EntityReads.jsx";
-import { RouteLink, StatePanel } from "../../app/layout.jsx";
+import { CreateAction, RouteLink, StatePanel } from "../../app/layout.jsx";
 import { clientEmployeesPath, directoryPath } from "../../app/routes.js";
 import { useRemoteData } from "../../app/useRemoteData.js";
 import { entityLabel, entityName, entityOptionLabels } from "../../shared/entityNames.js";
@@ -45,8 +45,9 @@ function BackLink({ resource, navigate, mode = "list", id, clientId }) {
 }
 
 function ClientSections({ client, employees = false, permissions, navigate, returnTo }) {
-  const showEmployees = employees || canDirectory("users", "read", permissions) ||
+  const canAccessEmployees = canDirectory("users", "read", permissions) ||
     (client.enabled && canDirectory("users", "create", permissions));
+  const showEmployees = employees || canAccessEmployees;
   if (!showEmployees && !returnTo) return null;
   return <div className="directory-client-context">
     {returnTo && <RouteLink className="back-link" href={returnTo.href} navigate={navigate}>
@@ -56,8 +57,8 @@ function ClientSections({ client, employees = false, permissions, navigate, retu
     {showEmployees && <nav className="directory-client-nav" aria-label={t("directory.clientSections")}>
       <RouteLink href={directoryPath("clients", "detail", client.client_id)} navigate={navigate}
         aria-current={employees ? undefined : "page"}>{t("directory.clientOverview")}</RouteLink>
-      <RouteLink href={clientEmployeesPath(client.client_id)} navigate={navigate}
-        aria-current={employees ? "page" : undefined}>{t("directory.clientEmployees")}</RouteLink>
+      {canAccessEmployees && <RouteLink href={clientEmployeesPath(client.client_id, canDirectory("users", "read", permissions) ? "list" : "create")} navigate={navigate}
+        aria-current={employees ? "page" : undefined}>{t("directory.clientEmployees")}</RouteLink>}
     </nav>}
   </div>;
 }
@@ -162,9 +163,8 @@ function DirectoryList({ resource, api, permissions, navigate, filter, setFilter
     <section aria-labelledby="directory-heading">
       <header className="page-head directory-header">
         <h1 id="directory-heading" ref={heading} tabIndex={-1}>{t(client ? "directory.clientEmployees" : spec.labelKey)}</h1>
-        {canCreate && <RouteLink className="btn btn-primary" href={directoryPath(resource, "create", undefined, clientId)} navigate={navigate}>
-          {t(client ? "directory.addEmployee" : `directory.create.${resource}`)}
-        </RouteLink>}
+        {canCreate && <CreateAction href={directoryPath(resource, "create", undefined, clientId)} navigate={navigate}
+          labelKey={`directory.create.${resource}`} />}
       </header>
       {listFeedback && <p role="status" className="directory-feedback">{renderMessage(listFeedback)}</p>}
       <div className="panel">
@@ -553,8 +553,9 @@ function DirectoryEditor({
 
   return (
     <section aria-labelledby="directory-edit-heading">
-      {(canRead || clientId) && <BackLink resource={resource} navigate={navigate} mode={creating ? "list" : "detail"}
-        id={id} clientId={clientId} />}
+      {canRead ? <BackLink resource={resource} navigate={navigate} mode={creating ? "list" : "detail"}
+        id={id} clientId={clientId} /> : clientId && canDirectory("clients", "read", permissions)
+        ? <BackLink resource="clients" navigate={navigate} mode="detail" id={clientId} /> : null}
       <header className="page-head"><h1 ref={heading} id="directory-edit-heading" tabIndex={-1}>{title}</h1></header>
       <div className="panel detail-panel">
         {feedback && <div className="directory-feedback">
