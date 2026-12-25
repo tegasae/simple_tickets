@@ -4,6 +4,7 @@
 
 | Документ | Содержание |
 |---|---|
+| [TABLE_BUFFER_SORTING_RESEARCH.md](TABLE_BUFFER_SORTING_RESEARCH.md) | TBL-01–08: консилиум, FIFO/page-local sort, исключение комментариев, согласованный кэш 200 и план без реализации |
 | [NAVIGATION_ITERATION_REPORT.md](NAVIGATION_ITERATION_REPORT.md) | NAV-01–05: меню, группы, создание, плотность, снимки и независимое QA |
 | [ASSIGNMENT_BACKEND_ADAPTATION.md](ASSIGNMENT_BACKEND_ADAPTATION.md) | Действующий контракт main@48702da: единое обычное назначение себя/коллеги, матрица A1–A4 и ревью |
 | [ASSIGNMENT_ITERATION_REPORT.md](ASSIGNMENT_ITERATION_REPORT.md) | Первая итерация: выбор текущего сотрудника в обычной форме, отдельный маршрут горячей линии, проверки и ограничения |
